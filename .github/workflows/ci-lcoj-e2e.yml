@@ -102,7 +102,20 @@ jobs:
         run: cat server.log || true
 
       - name: Cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu)
-        run: cargo build --release --target x86_64-pc-windows-gnu
+        run: |
+          set -o pipefail
+          if ! cargo build --release --target x86_64-pc-windows-gnu 2>&1 | tee cross-build.log; then
+            echo "::error::Cross-compile that bai, cac dong loi quan trong:"
+            grep -E "^error(\[|:)|undefined reference|cannot find|linker|collect2|note: run " cross-build.log \
+              | head -8 | while IFS= read -r line; do echo "::error::$line"; done
+            {
+              echo "### Cross-compile loi (tail)"
+              echo '```'
+              tail -60 cross-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Upload artifact lcoj-judge.exe
         uses: actions/upload-artifact@v4
