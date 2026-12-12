@@ -412,9 +412,12 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("README.md", "bo test mau")
 PY
 up_b64=$(base64 -w0 "$WORK/tests.zip" 2>/dev/null || base64 "$WORK/tests.zip" | tr -d '\n')
-up=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
-  -d "{\"zip_base64\": \"$up_b64\"}" "$BASE/api/admin/tasks/$upt_id/testcases/upload") \
-  || fail "tai zip test that bai"
+up_raw=$(curl -s -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"zip_base64\": \"$up_b64\"}" -w '\n%{http_code}' \
+  "$BASE/api/admin/tasks/$upt_id/testcases/upload") || fail "tai zip test: khong ket noi duoc"
+up_code=$(echo "$up_raw" | tail -n1)
+up=$(echo "$up_raw" | sed '$d')
+[ "$up_code" = "200" ] || fail "tai zip test: HTTP $up_code - $up"
 n_imp=$(echo "$up" | json_get 'd["imported"]')
 [ "$n_imp" = "2" ] || fail "zip: imported=$n_imp (ky vong 2)"
 tcs=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks/$upt_id/testcases") || fail "danh sach test that bai"
