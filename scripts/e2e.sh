@@ -176,7 +176,7 @@ stu_pass=$(echo "$imp" | json_get 'd["accounts"][0]["password"]')
 log "nap Excel OK: SV001/SV002, mat khau tu sinh"
 
 # ---------------------------------------------------------------------------
-# 5. Cot plain_ticket_pwd (xem truc tiep tren HeidiSQL)
+# 5. Cot plain_ticket_pwd (xem truc tiep tren DB Browser for SQLite)
 # ---------------------------------------------------------------------------
 users=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users") || fail "danh sach user that bai"
 plain=$(echo "$users" | json_get "[u['plain_ticket_pwd'] for u in d['users'] if u['username']=='SV001'][0]")

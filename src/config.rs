@@ -23,6 +23,9 @@ pub struct ServerConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct DatabaseConfig {
+    /// Chuoi ket noi SQLite, vi du: sqlite:lcoj.db?mode=rwc
+    /// (chap nhan ca ten khoa `db_url` trong lcoj.toml).
+    #[serde(alias = "db_url")]
     pub url: String,
 }
 
@@ -57,7 +60,8 @@ impl Default for ServerConfig {
 
 impl Default for DatabaseConfig {
     fn default() -> Self {
-        Self { url: "mysql://root:@127.0.0.1:3306/lcoj".into() }
+        // Zero-Config: SQLite nhung, tu tao tep lcoj.db ngay thu muc hien hanh.
+        Self { url: "sqlite:lcoj.db?mode=rwc".into() }
     }
 }
 
@@ -114,6 +118,49 @@ fn find_config_path() -> Option<PathBuf> {
     None
 }
 
+/// Noi dung lcoj.toml mac dinh khi chuong trinh chua co tep cau hinh.
+fn default_config_toml() -> String {
+    let d = Config::default();
+    format!(
+        "# LCOJ-Judge - cau hinh mac dinh tu tao (Zero-Config).
+# Chinh sua de phu hop; xem lcoj.toml.example.
+
+[server]
+bind = \"{bind}\"
+port = {port}
+
+[database]
+# SQLite nhung trong binary: tu tao tep lcoj.db neu chua co.
+db_url = \"{db_url}\"
+
+[tools]
+gpp = \"{gpp}\"
+python = \"{python}\"
+
+[judge]
+parallel = {parallel}
+compile_timeout_ms = {compile_timeout_ms}
+work_dir = \"{work_dir}\"
+
+[proctor]
+max_image_bytes = {max_image_bytes}
+max_total_bytes = {max_total_bytes}
+offline_after_sec = {offline_after_sec}
+",
+        bind = d.server.bind,
+        port = d.server.port,
+        db_url = d.database.url,
+        gpp = d.tools.gpp,
+        python = d.tools.python,
+        parallel = d.judge.parallel,
+        compile_timeout_ms = d.judge.compile_timeout_ms,
+        work_dir = d.judge.work_dir,
+        max_image_bytes = d.proctor.max_image_bytes,
+        max_total_bytes = d.proctor.max_total_bytes,
+        offline_after_sec = d.proctor.offline_after_sec,
+    )
+}
+
 pub fn load() -> anyhow::Result<Config> {
     let mut cfg = match find_config_path() {
         Some(path) => {
@@ -122,8 +169,14 @@ pub fn load() -> anyhow::Result<Config> {
             toml::from_str::<Config>(&text)?
         }
         None => {
-            println!("[config] khong thay lcoj.toml, dung gia tri mac dinh");
-            Config::default()
+            // Zero-Config: tu tao lcoj.toml voi cau hinh mac dinh; neu khong ghi
+            // duoc (thu muc chi doc) van chay tiep voi gia tri mac dinh.
+            let text = default_config_toml();
+            match std::fs::write("lcoj.toml", &text) {
+                Ok(()) => println!("[config] khong thay lcoj.toml, da tao lcoj.toml mac dinh"),
+                Err(e) => println!("[config] khong tao duoc lcoj.toml ({e}), dung gia tri mac dinh"),
+            }
+            toml::from_str::<Config>(&text)?
         }
     };
     if let Ok(v) = std::env::var("LCOJ_DATABASE_URL") {

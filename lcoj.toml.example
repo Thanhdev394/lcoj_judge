@@ -1,14 +1,15 @@
-# LCOJ-Judge - cau hinh mau. Sao chep thanh lcoj.toml canh lcoj-judge.exe va sua cho phu hop.
-# Moi gia tri co the bi ghi de bang bien moi truong (xem README.md).
+# LCOJ-Judge - cau hinh mau. Neu khong co lcoj.toml, chuong trinh tu tao
+# mot tep voi noi dung mac dinh khi khoi dong (Zero-Config).
 
 [server]
 bind = "0.0.0.0"
 port = 8080
 
 [database]
-# MariaDB / MySQL. Ten co so du lieu cuoi URL se duoc tu dong tao neu chua co.
-# Mo bang HeidiSQL voi cung thong tin ket noi de xem du lieu.
-url = "mysql://root:@127.0.0.1:3306/lcoj"
+# SQLite nhung truc tiep trong binary: tu tao tep lcoj.db ngay thu muc hien hanh.
+# Khong can cai dat MariaDB/MySQL; mo tep lcoj.db bang DB Browser for SQLite
+# de xem du lieu (bao gom cot plain_ticket_pwd).
+db_url = "sqlite:lcoj.db?mode=rwc"
 
 [tools]
 # Duong dan trinh bien dich / thong dich. Tren Windows co the la

@@ -19,12 +19,11 @@ rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-# sqlx dung TLS rustls (khong dung native-tls/openssl) de cross-compile
-# ra lcoj-judge.exe (x86_64-pc-windows-gnu) tren Linux khong vuong linker.
-# "derive" giu lai de cac derive(FromRow) trong models.rs bien dich duoc;
-# "macros" duoc bat theo yeu cau nhung code chi dung truy van dong
-# sqlx::query / sqlx::query_as, tuyet doi khong dung macro sqlx::query!.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "mysql", "chrono", "macros", "derive"] }
+# SQLite nhung truc tiep trong binary (feature sqlite cua sqlx tu bat bundled,
+# khong can cai he thong SQLite, khong can native-tls/openssl) de lcoj-judge.exe
+# chay doc lap 1-click. Code chi dung truy van dong sqlx::query / sqlx::query_as,
+# tuyet doi khong dung macro sqlx::query!.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "chrono", "macros"] }
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"

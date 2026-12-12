@@ -3,17 +3,19 @@
 use serde::Serialize;
 use sqlx::FromRow;
 
-pub const CONTEST_COLS: &str = "id, name, CAST(UNIX_TIMESTAMP(start_time) AS SIGNED) AS start_ts, \
-     CAST(UNIX_TIMESTAMP(end_time) AS SIGNED) AS end_ts, admit_k, logo_url";
+// Luu y: thoi gian trong SQLite la so nguyen epoch giay, doc truc tiep khong
+// can UNIX_TIMESTAMP; cac cot TEXT doc truc tiep khong can CAST(... AS CHAR).
+pub const CONTEST_COLS: &str =
+    "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, logo_url";
 
 pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
-     CAST(statement_pdf IS NOT NULL AS SIGNED) AS has_pdf, time_limit_ms, memory_limit_kb, max_score, \
-     CAST(io_mode AS CHAR) AS io_mode, input_file, output_file, checker, float_eps, position, reference_lang";
+     (statement_pdf IS NOT NULL) AS has_pdf, time_limit_ms, memory_limit_kb, max_score, \
+     io_mode, input_file, output_file, checker, float_eps, position, reference_lang";
 
-pub const USER_COLS: &str = "id, username, full_name, class_name, CAST(role AS CHAR) AS role";
+pub const USER_COLS: &str = "id, username, full_name, class_name, role";
 
 pub const SUB_COLS: &str = "id, user_id, task_id, language, status, score, progress_done, progress_total, \
-     time_ms, memory_kb, io_used, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_ts";
+     time_ms, memory_kb, io_used, created_at AS created_ts";
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Contest {

@@ -32,8 +32,9 @@ pub async fn heartbeat(
         .and_then(|v| v.get("hostname").and_then(|h| h.as_str().map(|x| clip(x, 190))))
         .unwrap_or_default();
     sqlx::query(
-        "INSERT INTO proctor_status (user_id, hostname, client_ip, last_seen) VALUES (?,?,?,NOW()) \
-         ON DUPLICATE KEY UPDATE hostname=VALUES(hostname), client_ip=VALUES(client_ip), last_seen=NOW()",
+        "INSERT INTO proctor_status (user_id, hostname, client_ip, last_seen) VALUES (?,?,?,strftime('%s','now')) \
+         ON CONFLICT(user_id) DO UPDATE SET hostname=excluded.hostname, \
+         client_ip=excluded.client_ip, last_seen=excluded.last_seen",
     )
     .bind(s.user_id)
     .bind(&hostname)
@@ -83,7 +84,7 @@ pub async fn alert(
 /// Khi tong dung luong anh vuot gioi han, xoa anh cu nhat (giu lai nhat ky su kien).
 async fn rotate_storage(state: &Shared) -> Result<(), sqlx::Error> {
     let limit = state.cfg.proctor.max_total_bytes;
-    let (mut total,): (i64,) = sqlx::query_as("SELECT CAST(COALESCE(SUM(image_size),0) AS SIGNED) FROM proctor_events")
+    let (mut total,): (i64,) = sqlx::query_as("SELECT COALESCE(SUM(image_size),0) FROM proctor_events")
         .fetch_one(&state.pool)
         .await?;
     while total > limit {
@@ -112,7 +113,7 @@ pub async fn status(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
     require_admin(&state, &headers)?;
     let rows = sqlx::query(
         "SELECT u.id AS user_id, u.username, u.full_name, s.hostname, s.client_ip, \
-         CAST(TIMESTAMPDIFF(SECOND, s.last_seen, NOW()) AS SIGNED) AS age_sec, \
+         CAST(strftime('%s','now') AS INTEGER) - s.last_seen AS age_sec, \
          (SELECT COUNT(*) FROM proctor_events e WHERE e.user_id=u.id AND e.kind='alert') AS alerts \
          FROM users u LEFT JOIN proctor_status s ON s.user_id=u.id WHERE u.role='student' ORDER BY u.username",
     )
@@ -139,7 +140,7 @@ pub async fn status(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
             "alerts": alerts
         }));
     }
-    let (used,): (i64,) = sqlx::query_as("SELECT CAST(COALESCE(SUM(image_size),0) AS SIGNED) FROM proctor_events")
+    let (used,): (i64,) = sqlx::query_as("SELECT COALESCE(SUM(image_size),0) FROM proctor_events")
         .fetch_one(&state.pool)
         .await?;
     Ok(Json(json!({
@@ -163,7 +164,7 @@ pub async fn events(
     let limit = q.limit.unwrap_or(60).clamp(1, 500);
     let rows = sqlx::query_as::<_, ProctorEvent>(
         "SELECT e.id, e.user_id, u.username, u.full_name, e.kind, e.note, e.image_size, e.client_ip, \
-         CAST(UNIX_TIMESTAMP(e.created_at) AS SIGNED) AS created_ts \
+         e.created_at AS created_ts \
          FROM proctor_events e JOIN users u ON u.id=e.user_id WHERE e.kind='alert' ORDER BY e.id DESC LIMIT ?",
     )
     .bind(limit)

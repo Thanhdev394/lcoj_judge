@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{MySqlPool, Row};
+use sqlx::{Row, SqlitePool};
 
 use super::auth::{require_user, SessionInfo};
 use super::{ApiError, ApiResult};
@@ -25,7 +25,7 @@ pub fn now_ts() -> i64 {
 }
 
 /// Lay ky thi theo id, hoac ky thi moi nhat neu khong chi dinh.
-pub async fn resolve_contest(pool: &MySqlPool, id: Option<i64>) -> ApiResult<Contest> {
+pub async fn resolve_contest(pool: &SqlitePool, id: Option<i64>) -> ApiResult<Contest> {
     let c = match id {
         Some(id) => {
             sqlx::query_as::<_, Contest>(&format!("SELECT {CONTEST_COLS} FROM contests WHERE id=?"))
@@ -108,7 +108,7 @@ pub async fn list_tasks(
 pub async fn statement(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Response> {
     let s = require_user(&state, &headers)?;
     let row = sqlx::query(
-        "SELECT t.statement_pdf, CAST(UNIX_TIMESTAMP(c.start_time) AS SIGNED) AS start_ts \
+        "SELECT t.statement_pdf, c.start_time AS start_ts \
          FROM tasks t JOIN contests c ON c.id=t.contest_id WHERE t.id=?",
     )
     .bind(id)

@@ -91,7 +91,7 @@ pub struct LoginReq {
 
 pub async fn login(State(state): State<Shared>, Json(req): Json<LoginReq>) -> ApiResult<Response> {
     let row = sqlx::query(
-        "SELECT id, username, full_name, CAST(role AS CHAR) AS role, salt, password_hash FROM users WHERE username=?",
+        "SELECT id, username, full_name, role, salt, password_hash FROM users WHERE username=?",
     )
     .bind(req.username.trim())
     .fetch_optional(&state.pool)

@@ -3,7 +3,7 @@
 //! - Ho tro cot "Ho dem" + "Ten" hoac mot cot "Ho va ten".
 //! - Tu dong tim dong tieu de, bo qua dong gop o (tieu de lon chi co mot o co chu) va dong trong.
 //! - Mat khau goc tu sinh khi nap se duoc luu vao cot `plain_ticket_pwd` cua bang
-//!   `users` (xem truc tiep tren HeidiSQL) — xem insert_student trong routes/admin.rs.
+//!   `users` (xem truc tiep tren DB Browser for SQLite) — xem insert_student trong routes/admin.rs.
 
 use std::io::Cursor;
 
