@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCOJ-Judge - Bảng điểm trực tiếp</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="rank-layout">
+  <aside class="rank-side">
+    <img class="logo" id="logo" src="/logo.svg" alt="logo">
+    <h2 id="cname">LCOJ-Judge</h2>
+    <div class="countdown" id="countdown">--:--:--</div>
+    <div class="phase" id="phase"></div>
+
+    <label for="search">Tìm SBD / họ tên</label>
+    <input id="search" placeholder="Nhập để lọc...">
+    <label for="kInput">Chỉ tiêu trúng tuyển (K)</label>
+    <input id="kInput" type="number" min="0" step="1" value="0">
+    <div class="phase" id="stats"></div>
+
+    <div class="legend">
+      <div><i style="background:#7c3aed"></i> Đang chấm (Testing x/y)</div>
+      <div><i style="background:#15803d"></i> Giải đầu tiên (1st)</div>
+      <div><i style="background:#4ade80"></i> Đạt điểm tối đa (AC)</div>
+      <div><i style="background:#fbbf24"></i> Có điểm thành phần</div>
+      <div><i style="background:#fecaca"></i> Sai / lỗi</div>
+      <div><i style="background:#eaf7ee;border:2px solid #0f6b35"></i> Vùng Top K trúng tuyển</div>
+    </div>
+    <p style="margin-top:14px"><a href="/" style="color:#cdd7ee">Về cổng thí sinh</a></p>
+  </aside>
+  <main>
+    <div id="tieBanner" class="banner hidden"></div>
+    <div id="pendBanner" class="banner hidden"></div>
+    <table class="board" id="board"><thead></thead><tbody></tbody></table>
+  </main>
+</div>
+<script src="/app.js"></script>
+<script>
+let board = null, skew = 0, kTouched = false, refetchTimer = null;
+const params = new URLSearchParams(location.search);
+
+async function load() {
+  let url = '/api/ranking?';
+  if (params.get('contest_id')) url += 'contest_id=' + params.get('contest_id') + '&';
+  const kv = document.getElementById('kInput').value;
+  if (kTouched && kv !== '') url += 'k=' + encodeURIComponent(kv);
+  board = await api(url);
+  skew = board.server_now - Date.now() / 1000;
+  if (!kTouched) document.getElementById('kInput').value = board.k;
+  document.getElementById('cname').textContent = board.contest.name;
+  if (board.contest.logo_url) document.getElementById('logo').src = board.contest.logo_url;
+  render();
+}
+
+function scheduleLoad() {
+  if (refetchTimer) clearTimeout(refetchTimer);
+  refetchTimer = setTimeout(() => load().catch(() => {}), 350);
+}
+
+function cellHtml(c, task) {
+  if (c.state === 'pending') {
+    const t = c.total > 0 ? 'Testing ' + c.done + '/' + c.total + '...' : 'Pending...';
+    return '<td class="cell cell-pending">' + t + (c.score > 0 ? '<small>' + c.score.toFixed(2) + '</small>' : '') + '</td>';
+  }
+  if (c.state === 'none') return '<td class="cell cell-none">-</td>';
+  if (c.state === 'ac') {
+    const first = c.first;
+    return '<td class="cell ' + (first ? 'cell-first' : 'cell-ac') + '">' + (first ? '<span class="firsttag">1st</span>' : '') +
+      c.score.toFixed(2) + '<small>' + c.minutes + ' phút, ' + c.tries + ' lần</small></td>';
+  }
+  if (c.state === 'partial') return '<td class="cell cell-partial">' + c.score.toFixed(2) + '<small>' + esc(c.status) + ', ' + c.tries + ' lần</small></td>';
+  return '<td class="cell cell-wrong">' + esc(c.status || 'WA') + '<small>' + c.tries + ' lần</small></td>';
+}
+
+function render() {
+  if (!board) return;
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const thead = document.querySelector('#board thead');
+  thead.innerHTML = '<tr><th>Hạng</th><th>SBD</th><th>Họ và tên</th>' +
+    board.tasks.map(t => '<th title="' + esc(t.title) + '">' + esc(t.code) + '<br><small class="muted">' + t.max_score + '</small></th>').join('') +
+    '<th>Tổng</th><th>Phút</th></tr>';
+  const tb = document.querySelector('#board tbody');
+  let html = '';
+  const rows = board.rows;
+  const k = board.k;
+  rows.forEach((r, i) => {
+    if (q && r.username.toLowerCase().indexOf(q) < 0 && r.full_name.toLowerCase().indexOf(q) < 0) return;
+    const lastTop = k > 0 && i === Math.min(k, rows.length) - 1;
+    const cls = (r.admitted ? 'topk ' : '') + (lastTop ? 'topk-last' : '');
+    html += '<tr class="' + cls + '"><td class="rank"><b>' + r.rank + '</b>' + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '') + '</td>' +
+      '<td>' + esc(r.username) + '</td><td class="name">' + esc(r.full_name) + (r.class_name ? ' <span class="muted">(' + esc(r.class_name) + ')</span>' : '') + '</td>' +
+      r.cells.map((c, j) => cellHtml(c, board.tasks[j])).join('') +
+      '<td><b>' + r.total.toFixed(2) + '</b></td><td>' + r.penalty_min + '</td></tr>';
+    if (lastTop) html += '<tr class="cutline-note"><td colspan="' + (5 + board.tasks.length) + '">Vạch trúng tuyển: Top ' + k + '</td></tr>';
+  });
+  tb.innerHTML = html || '<tr><td colspan="' + (5 + board.tasks.length) + '" class="muted">Chưa có thí sinh.</td></tr>';
+
+  const tie = document.getElementById('tieBanner');
+  if (board.tie_warning) { tie.classList.remove('hidden'); tie.textContent = 'Cảnh báo: có thí sinh đồng điểm tại ranh giới Top ' + k + '. Cần xét thêm tiêu chí phụ.'; }
+  else tie.classList.add('hidden');
+  const pb = document.getElementById('pendBanner');
+  if (board.pending_count > 0) { pb.classList.remove('hidden'); pb.textContent = 'Đang có ' + board.pending_count + ' bài chờ hoặc đang chấm.'; }
+  else pb.classList.add('hidden');
+  document.getElementById('stats').textContent = board.n + ' thí sinh, ' + board.tasks.length + ' bài';
+}
+
+function patchLive(m) {
+  if (!board) return;
+  const j = board.tasks.findIndex(t => t.id === m.task_id);
+  const row = board.rows.find(r => r.user_id === m.user_id);
+  if (j < 0 || !row) return;
+  if (m.status === 'PENDING' || m.status === 'RUNNING') {
+    const c = row.cells[j];
+    c.state = 'pending'; c.status = m.status; c.done = m.done; c.total = m.total; c.tries = Math.max(c.tries, 1);
+    render();
+  }
+}
+
+function tick() {
+  if (!board) return;
+  const now = Date.now() / 1000 + skew;
+  const c = board.contest;
+  const el = document.getElementById('countdown'), ph = document.getElementById('phase');
+  if (c.start_ts && now < c.start_ts) { el.textContent = fmtDur(c.start_ts - now); ph.textContent = 'Đến giờ bắt đầu'; }
+  else if (c.end_ts && now <= c.end_ts) { el.textContent = fmtDur(c.end_ts - now); ph.textContent = 'Thời gian còn lại'; }
+  else if (c.end_ts) { el.textContent = '00:00:00'; ph.textContent = 'Kỳ thi đã kết thúc'; }
+  else { el.textContent = '--:--:--'; ph.textContent = 'Không giới hạn thời gian'; }
+}
+
+function connect() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/ranking');
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'submission') { patchLive(m); scheduleLoad(); }
+      else if (m.type === 'resync') scheduleLoad();
+    } catch (e) { /* bo qua */ }
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+
+document.getElementById('search').oninput = render;
+document.getElementById('kInput').onchange = () => { kTouched = true; load().catch(() => {}); };
+load().catch(e => { document.querySelector('#board tbody').innerHTML = '<tr><td class="err">' + esc(e.message) + '</td></tr>'; });
+setInterval(tick, 1000);
+setInterval(() => load().catch(() => {}), 30000);
+connect();
+</script>
+</body>
+</html>

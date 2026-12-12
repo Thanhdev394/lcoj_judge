@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCOJ-Judge - Giáo viên</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">LCOJ-Judge | Giáo viên</span>
+  <span class="spacer"></span>
+  <a href="/">Cổng thí sinh</a>
+  <a href="/ranking" target="_blank">Bảng điểm</a>
+  <a href="/proctor" target="_blank">Giám thị</a>
+  <a href="#" onclick="doLogout(); return false;">Đăng xuất</a>
+</div>
+<div id="login"></div>
+
+<div id="main" class="wrap hidden">
+  <div class="card">
+    <div class="row">
+      <label>Kỳ thi đang quản lý <select id="contestSel"></select></label>
+      <span id="globalMsg"></span>
+    </div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-tab="contest" class="active">Kỳ thi</button>
+    <button data-tab="tasks">Bài thi</button>
+    <button data-tab="testgen">Tự sinh test</button>
+    <button data-tab="users">Thí sinh</button>
+    <button data-tab="export">Xuất kết quả</button>
+    <button data-tab="subs">Bài nộp</button>
+  </div>
+
+  <!-- KY THI -->
+  <section id="tab-contest">
+    <div class="card">
+      <h2>Thông tin kỳ thi</h2>
+      <div class="row">
+        <label>Tên kỳ thi <input id="c_name" size="34"></label>
+        <label>Bắt đầu <input id="c_start" type="datetime-local"></label>
+        <label>Kết thúc <input id="c_end" type="datetime-local"></label>
+        <label>Chỉ tiêu trúng tuyển K <input id="c_k" type="number" min="0" value="0"></label>
+        <label>Địa chỉ ảnh logo trường <input id="c_logo" size="30" placeholder="/logo.svg hoặc URL"></label>
+      </div>
+      <button id="c_save">Lưu kỳ thi này</button>
+      <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
+      <span id="c_msg"></span>
+    </div>
+  </section>
+
+  <!-- BAI THI -->
+  <section id="tab-tasks" class="hidden">
+    <div class="card">
+      <h2 id="t_title">Thêm bài thi</h2>
+      <div class="row">
+        <label>Mã bài (TENBAI) <input id="t_code" size="12"></label>
+        <label>Tên bài <input id="t_name" size="26"></label>
+        <label>Thời gian (ms) <input id="t_tl" type="number" value="1000"></label>
+        <label>Bộ nhớ (MB) <input id="t_ml" type="number" value="256"></label>
+        <label>Điểm tối đa <input id="t_score" type="number" step="any" value="100"></label>
+      </div>
+      <div class="row">
+        <label>Chế độ nhập/xuất
+          <select id="t_io"><option value="auto">Auto (tự nhận diện)</option><option value="stdio">Stdio</option><option value="file">File</option></select>
+        </label>
+        <label>Tệp vào <input id="t_in" size="14" placeholder="BAI1.INP"></label>
+        <label>Tệp ra <input id="t_out" size="14" placeholder="BAI1.OUT"></label>
+        <label>Bộ chấm
+          <select id="t_checker"><option value="token">Token (bỏ khoảng trắng thừa)</option><option value="float">Float (sai số)</option></select>
+        </label>
+        <label>Sai số float <input id="t_eps" type="number" step="any" value="0.000001"></label>
+        <label>Thứ tự <input id="t_pos" type="number" value="0"></label>
+      </div>
+      <label class="muted">Đề bài dạng chữ (tùy chọn)</label>
+      <textarea id="t_stmt" rows="4"></textarea>
+      <p><button id="t_save">Lưu bài</button> <button id="t_reset" class="secondary">Bỏ chọn</button> <span id="t_msg"></span></p>
+    </div>
+    <div class="card">
+      <h2>Danh sách bài</h2>
+      <table class="compact" id="taskTable"><thead><tr>
+        <th>Mã</th><th>Tên</th><th>TL (ms)</th><th>RAM (MB)</th><th>Điểm</th><th>I/O</th><th>Tệp</th><th>Test</th><th>Đề PDF</th><th>Thao tác</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- TEST GEN -->
+  <section id="tab-testgen" class="hidden">
+    <div class="card">
+      <h2>Engine tự sinh test chặt</h2>
+      <p class="muted">Bước 1: biên dịch code chuẩn và đối chiếu với sample. Bước 2: sinh test 4 tầng (sample, corner, overflow, stress). Bước 3: chạy code chuẩn để thu output và lưu vào MariaDB. Test cũ của bài sẽ bị thay thế.</p>
+      <div class="row">
+        <label>Bài <select id="g_task"></select></label>
+        <label>Ngôn ngữ code chuẩn <select id="g_lang"><option value="cpp">C++17</option><option value="python">Python 3</option></select></label>
+        <label>N tối đa (max_n) <input id="g_n" type="number" min="2" value="100000"></label>
+        <label>Giá trị tối đa (max_val) <input id="g_v" type="number" value="1000000000"></label>
+        <label>Giá trị tối thiểu (tùy chọn) <input id="g_min" type="number" placeholder="tự suy ra"></label>
+        <label>Số test <input id="g_num" type="number" min="4" value="25"></label>
+        <label>Cấu trúc
+          <select id="g_hint"><option>auto</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
+        </label>
+      </div>
+      <label class="muted">Code chuẩn</label>
+      <textarea id="g_code" rows="12" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label style="flex:1">sample.inp <textarea id="g_sin" rows="5"></textarea></label>
+        <label style="flex:1">sample.out <textarea id="g_sout" rows="5"></textarea></label>
+      </div>
+      <button id="g_go">Tạo test tự động (1 lần bấm)</button> <span id="g_msg"></span>
+      <div id="g_result"></div>
+    </div>
+  </section>
+
+  <!-- THI SINH -->
+  <section id="tab-users" class="hidden">
+    <div class="card">
+      <h2>Tạo N tài khoản thí sinh</h2>
+      <div class="row">
+        <label>Tiền tố SBD <input id="u_prefix" value="TS" size="8"></label>
+        <label>Số lượng N <input id="u_n" type="number" min="1" value="30"></label>
+        <label>Bắt đầu từ <input id="u_start" type="number" value="1"></label>
+        <label>Lớp (tùy chọn) <input id="u_class" size="10"></label>
+        <button id="u_gen">Tạo tài khoản</button>
+      </div>
+      <h3>Nạp danh sách từ Excel (.xlsx)</h3>
+      <p class="muted">Cột hỗ trợ: SBD (tùy chọn), "Họ và tên" hoặc "Họ đệm" + "Tên", "Lớp". Dòng gộp ô được bỏ qua. Thiếu SBD sẽ tự cấp theo tiền tố và số bắt đầu ở trên.</p>
+      <div class="row">
+        <input type="file" id="u_file" accept=".xlsx">
+        <button id="u_import">Nạp Excel</button>
+      </div>
+      <div class="row">
+        <label>In phiếu bàn: lớp (để trống = tất cả) <input id="u_tclass" size="10"></label>
+        <button id="u_tickets" class="secondary">Tải phiếu bàn PDF (A4, lưới 2x8)</button>
+      </div>
+      <div id="u_msg"></div>
+      <div id="u_new"></div>
+    </div>
+    <div class="card">
+      <h2>Đổi mật khẩu</h2>
+      <div class="row">
+        <label>Tên đăng nhập <input id="p_user" value="admin"></label>
+        <label>Mật khẩu mới <input id="p_pass" type="text"></label>
+        <button id="p_go">Đổi mật khẩu</button> <span id="p_msg"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Danh sách tài khoản <button id="u_reload" class="secondary">Tải lại</button></h2>
+      <table class="compact" id="userTable"><thead><tr><th>SBD</th><th>Họ tên</th><th>Lớp</th><th>Vai trò</th><th>Mật khẩu ban đầu</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- XUAT KET QUA -->
+  <section id="tab-export" class="hidden">
+    <div class="card">
+      <h2>Xuất bảng điểm CSV (UTF-8 BOM)</h2>
+      <div class="row">
+        <label>Chỉ tiêu Top K <input id="e_k" type="number" min="0" value="0"></label>
+        <button id="e_csv">Tải CSV</button>
+        <a class="btn secondary" id="e_rank" href="/ranking" target="_blank">Mở bảng điểm TV</a>
+      </div>
+      <p class="muted">Không xuất được khi còn bài ở trạng thái PENDING hoặc RUNNING. Thí sinh đồng điểm ở ranh giới K được cảnh báo trong cột Ghi chú.</p>
+      <span id="e_msg"></span>
+    </div>
+    <div class="card">
+      <h2>Xuất bộ test chuẩn Themis</h2>
+      <p class="muted">Tệp zip có cấu trúc Tasks/TENBAI/Test01/TENBAI.INP và TENBAI.OUT. Dùng nút "Themis" ở tab Bài thi.</p>
+    </div>
+  </section>
+
+  <!-- BAI NOP -->
+  <section id="tab-subs" class="hidden">
+    <div class="card">
+      <h2>100 bài nộp gần nhất <button id="s_reload" class="secondary">Tải lại</button></h2>
+      <table class="compact" id="subTable"><thead><tr><th>#</th><th>User</th><th>Bài</th><th>Trạng thái</th><th>Điểm</th><th>TG</th><th>Nhập/Xuất</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let cid = null, contests = [], tasks = [], editingTask = null;
+const $ = (id) => document.getElementById(id);
+function say(el, msg, bad) { el.className = bad ? 'err' : 'okmsg'; el.textContent = msg; }
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
+  if (b.dataset.tab === 'users') loadUsers();
+  if (b.dataset.tab === 'subs') loadSubs();
+});
+
+async function loadContests() {
+  contests = await api('/api/admin/contests');
+  const sel = $('contestSel');
+  sel.innerHTML = contests.map(c => '<option value="' + c.id + '">' + esc(c.name) + ' (#' + c.id + ')</option>').join('');
+  if (!cid || !contests.find(c => c.id === cid)) cid = contests.length ? contests[0].id : null;
+  sel.value = cid;
+  fillContest();
+  await loadTasks();
+}
+$('contestSel').onchange = async () => { cid = +$('contestSel').value; fillContest(); await loadTasks(); };
+
+function fillContest() {
+  const c = contests.find(x => x.id === cid);
+  if (!c) return;
+  $('c_name').value = c.name; $('c_start').value = toLocalInput(c.start_ts); $('c_end').value = toLocalInput(c.end_ts);
+  $('c_k').value = c.admit_k; $('c_logo').value = c.logo_url; $('e_k').value = c.admit_k;
+  $('e_rank').href = '/ranking?contest_id=' + c.id;
+}
+
+async function saveContest(isNew) {
+  try {
+    const r = await api('/api/admin/contests', { json: {
+      id: isNew ? null : cid, name: $('c_name').value + (isNew && contests.find(c => c.name === $('c_name').value) ? ' (mới)' : ''),
+      start_ts: fromLocalInput($('c_start').value), end_ts: fromLocalInput($('c_end').value),
+      admit_k: +$('c_k').value || 0, logo_url: $('c_logo').value } });
+    cid = r.id; say($('c_msg'), 'Đã lưu kỳ thi #' + r.id); await loadContests();
+  } catch (e) { say($('c_msg'), e.message, true); }
+}
+$('c_save').onclick = () => saveContest(false);
+$('c_new').onclick = () => saveContest(true);
+
+async function loadTasks() {
+  if (!cid) return;
+  const d = await api('/api/admin/tasks?contest_id=' + cid);
+  tasks = d.tasks;
+  $('g_task').innerHTML = tasks.map(t => '<option value="' + t.id + '">' + esc(t.code) + ' - ' + esc(t.title) + '</option>').join('');
+  document.querySelector('#taskTable tbody').innerHTML = tasks.map(t =>
+    '<tr><td><b>' + esc(t.code) + '</b></td><td>' + esc(t.title) + '</td><td>' + t.time_limit_ms + '</td><td>' + Math.round(t.memory_limit_kb / 1024) +
+    '</td><td>' + t.max_score + '</td><td>' + esc(t.io_mode) + '</td><td>' + esc(t.input_file) + ' / ' + esc(t.output_file) + '</td><td>' + t.tests +
+    '</td><td>' + (t.has_pdf ? 'có' : '-') + '</td><td>' +
+    '<button class="secondary" data-a="edit" data-id="' + t.id + '">Sửa</button> ' +
+    '<button class="secondary" data-a="pdf" data-id="' + t.id + '">Tải PDF</button> ' +
+    '<a class="btn secondary" href="/api/admin/tasks/' + t.id + '/export-themis">Themis</a> ' +
+    '<button class="secondary" data-a="rejudge" data-id="' + t.id + '">Chấm lại</button> ' +
+    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>').join('');
+  document.querySelectorAll('#taskTable button').forEach(b => b.onclick = () => taskAction(b.dataset.a, +b.dataset.id));
+}
+
+function taskAction(a, id) {
+  const t = tasks.find(x => x.id === id);
+  if (a === 'edit') {
+    editingTask = id; $('t_title').textContent = 'Sửa bài ' + t.code; $('t_code').value = t.code; $('t_code').disabled = true;
+    $('t_name').value = t.title; $('t_tl').value = t.time_limit_ms; $('t_ml').value = Math.round(t.memory_limit_kb / 1024);
+    $('t_score').value = t.max_score; $('t_io').value = t.io_mode; $('t_in').value = t.input_file; $('t_out').value = t.output_file;
+    $('t_checker').value = t.checker; $('t_eps').value = t.float_eps; $('t_pos').value = t.position; $('t_stmt').value = t.statement_text || '';
+  } else if (a === 'pdf') {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf';
+    inp.onchange = async () => {
+      try {
+        const r = await fetch('/api/admin/tasks/' + id + '/statement', { method: 'POST', credentials: 'same-origin', body: inp.files[0] });
+        if (!r.ok) throw new Error((await r.json()).error);
+        say($('globalMsg'), 'Đã tải đề PDF cho ' + t.code); loadTasks();
+      } catch (e) { say($('globalMsg'), e.message, true); }
+    };
+    inp.click();
+  } else if (a === 'rejudge') {
+    api('/api/admin/tasks/' + id + '/rejudge', { method: 'POST' }).then(r => say($('globalMsg'), 'Đã xếp hàng chấm lại ' + r.queued + ' bài nộp')).catch(e => say($('globalMsg'), e.message, true));
+  } else if (a === 'del') {
+    if (confirm('Xóa bài ' + t.code + ' cùng toàn bộ test và bài nộp?')) api('/api/admin/tasks/' + id, { method: 'DELETE' }).then(loadTasks).catch(e => say($('globalMsg'), e.message, true));
+  }
+}
+
+function resetTask() {
+  editingTask = null; $('t_title').textContent = 'Thêm bài thi'; $('t_code').disabled = false;
+  ['t_code', 't_name', 't_in', 't_out', 't_stmt'].forEach(i => $(i).value = '');
+  $('t_tl').value = 1000; $('t_ml').value = 256; $('t_score').value = 100; $('t_io').value = 'auto'; $('t_checker').value = 'token'; $('t_eps').value = '0.000001'; $('t_pos').value = 0;
+}
+$('t_reset').onclick = resetTask;
+$('t_save').onclick = async () => {
+  try {
+    const body = { id: editingTask, contest_id: cid, code: $('t_code').value, title: $('t_name').value, statement_text: $('t_stmt').value,
+      time_limit_ms: +$('t_tl').value, memory_limit_kb: Math.round(+$('t_ml').value * 1024), max_score: +$('t_score').value,
+      io_mode: $('t_io').value, input_file: $('t_in').value, output_file: $('t_out').value, checker: $('t_checker').value,
+      float_eps: +$('t_eps').value, position: +$('t_pos').value };
+    await api('/api/admin/tasks', { json: body });
+    say($('t_msg'), 'Đã lưu'); resetTask(); loadTasks();
+  } catch (e) { say($('t_msg'), e.message, true); }
+};
+
+$('g_go').onclick = async () => {
+  const msg = $('g_msg'), out = $('g_result');
+  out.innerHTML = ''; say(msg, 'Đang biên dịch, sinh test và chạy code chuẩn...');
+  $('g_go').disabled = true;
+  try {
+    const minv = $('g_min').value;
+    const r = await api('/api/admin/tasks/' + $('g_task').value + '/testgen', { json: {
+      code_chuan: $('g_code').value, language: $('g_lang').value, sample_inp: $('g_sin').value, sample_out: $('g_sout').value,
+      max_n: +$('g_n').value, max_val: +$('g_v').value, min_val: minv === '' ? null : +minv,
+      num_tests: +$('g_num').value, structure_hint: $('g_hint').value } });
+    say(msg, 'Hoàn tất: cấu trúc "' + r.shape + '", ' + r.tests.length + ' test đã lưu vào cơ sở dữ liệu.');
+    out.innerHTML = (r.warnings.length ? '<div class="banner">' + r.warnings.map(esc).join('<br>') + '</div>' : '') +
+      '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Mô tả</th><th>Input</th><th>Output</th></tr></thead><tbody>' +
+      r.tests.map(t => '<tr><td>' + t.idx + '</td><td>' + esc(t.group) + '</td><td>' + esc(t.label) + '</td><td>' + fmtBytes(t.input_bytes) + '</td><td>' + fmtBytes(t.output_bytes) + '</td></tr>').join('') + '</tbody></table>';
+    loadTasks();
+  } catch (e) { say(msg, 'Lỗi', true); out.innerHTML = '<pre class="log">' + esc(e.message) + '</pre>'; }
+  $('g_go').disabled = false;
+};
+
+function accountsTable(list) {
+  return '<table class="compact"><thead><tr><th>SBD</th><th>Mật khẩu</th></tr></thead><tbody>' +
+    list.map(a => '<tr><td>' + esc(a.username) + '</td><td>' + esc(a.password) + '</td></tr>').join('') + '</tbody></table>';
+}
+$('u_gen').onclick = async () => {
+  try {
+    const r = await api('/api/admin/users/generate', { json: { prefix: $('u_prefix').value, n: +$('u_n').value, start: +$('u_start').value, class_name: $('u_class').value } });
+    say($('u_msg'), 'Yêu cầu ' + r.requested + ', đã tạo ' + r.created + ', bỏ qua ' + r.skipped + ' (đã tồn tại).');
+    $('u_new').innerHTML = accountsTable(r.accounts); loadUsers();
+  } catch (e) { say($('u_msg'), e.message, true); }
+};
+$('u_import').onclick = async () => {
+  const f = $('u_file').files[0];
+  if (!f) { say($('u_msg'), 'Hãy chọn tệp .xlsx', true); return; }
+  try {
+    const q = '?prefix=' + encodeURIComponent($('u_prefix').value) + '&start=' + (+$('u_start').value);
+    const r = await fetch('/api/admin/users/import-excel' + q, { method: 'POST', credentials: 'same-origin', body: f });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    say($('u_msg'), d.rows + ' dòng hợp lệ, tạo mới ' + d.created + ', cập nhật ' + d.updated + '.');
+    $('u_new').innerHTML = accountsTable(d.accounts); loadUsers();
+  } catch (e) { say($('u_msg'), e.message, true); }
+};
+$('u_tickets').onclick = () => {
+  window.open('/api/admin/tickets.pdf?contest_id=' + cid + '&class_name=' + encodeURIComponent($('u_tclass').value), '_blank');
+};
+async function loadUsers() {
+  const d = await api('/api/admin/users');
+  document.querySelector('#userTable tbody').innerHTML = d.users.map(u =>
+    '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.initial_password) + '</td></tr>').join('');
+}
+$('u_reload').onclick = loadUsers;
+$('p_go').onclick = async () => {
+  try { await api('/api/admin/users/password', { json: { username: $('p_user').value, password: $('p_pass').value } }); say($('p_msg'), 'Đã đổi mật khẩu'); }
+  catch (e) { say($('p_msg'), e.message, true); }
+};
+
+$('e_csv').onclick = async () => {
+  try {
+    const r = await fetch('/api/admin/export.csv?contest_id=' + cid + '&k=' + (+$('e_k').value || 0), { credentials: 'same-origin' });
+    if (!r.ok) throw new Error((await r.json()).error);
+    const blob = await r.blob();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'scoreboard.csv'; a.click();
+    say($('e_msg'), 'Đã xuất tệp CSV');
+  } catch (e) { say($('e_msg'), e.message, true); }
+};
+
+async function loadSubs() {
+  const d = await api('/api/admin/submissions');
+  document.querySelector('#subTable tbody').innerHTML = d.submissions.map(s =>
+    '<tr><td>' + s.id + '</td><td>' + s.user_id + '</td><td>' + s.task_id + '</td><td>' + badge(s.status) + '</td><td>' + s.score.toFixed(2) +
+    '</td><td>' + s.time_ms + ' ms</td><td>' + esc(s.io_used) + '</td><td><button class="secondary" data-id="' + s.id + '">Chấm lại</button></td></tr>').join('');
+  document.querySelectorAll('#subTable button').forEach(b => b.onclick = async () => { await api('/api/admin/submissions/' + b.dataset.id + '/rejudge', { method: 'POST' }); setTimeout(loadSubs, 500); });
+}
+$('s_reload').onclick = loadSubs;
+
+requireLogin($('login'), 'admin', () => {
+  $('main').classList.remove('hidden');
+  loadContests().catch(e => say($('globalMsg'), e.message, true));
+});
+</script>
+</body>
+</html>

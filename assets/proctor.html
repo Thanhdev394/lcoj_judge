@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCOJ-Judge - Giám thị</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">LCOJ-Judge | Giám thị</span>
+  <span class="spacer"></span>
+  <a href="/admin">Trang giáo viên</a>
+  <a href="/ranking" target="_blank">Bảng điểm</a>
+  <a href="#" onclick="doLogout(); return false;">Đăng xuất</a>
+</div>
+<div id="login"></div>
+<div id="main" class="wrap hidden">
+  <div class="card">
+    <div class="row tight">
+      <h2 style="margin:0">Lưới máy thi</h2>
+      <span id="summary" class="muted"></span>
+    </div>
+    <div class="machines" id="machines"></div>
+    <p class="muted">Máy được coi là Offline khi quá vài giây không gửi heartbeat (mỗi 5 giây). Dung lượng ảnh bằng chứng:
+      <span id="storage"></span></p>
+    <div class="bar"><span id="storageBar" style="width:0%"></span></div>
+  </div>
+  <div class="card">
+    <h2>Ảnh bằng chứng và cảnh báo vi phạm</h2>
+    <div class="evidence" id="events"></div>
+  </div>
+</div>
+<script src="/app.js"></script>
+<script>
+async function refreshMachines() {
+  const d = await api('/api/admin/proctor/status');
+  const on = d.machines.filter(m => m.online).length;
+  document.getElementById('summary').textContent = on + ' online / ' + d.machines.length + ' máy';
+  document.getElementById('machines').innerHTML = d.machines.map(m =>
+    '<div class="machine ' + (m.online ? 'online' : 'offline') + '">' +
+    '<div class="sbd">' + esc(m.username) + '</div><div>' + esc(m.full_name) + '</div>' +
+    '<div class="muted">' + esc(m.client_ip || '-') + '</div>' +
+    '<div class="st">' + (m.online ? 'ONLINE' : 'OFFLINE') + (m.age_sec !== null ? ' (' + m.age_sec + ' s)' : '') + '</div>' +
+    '<div>Cảnh báo: <b>' + m.alerts + '</b></div></div>').join('') || '<p class="muted">Chưa có thí sinh.</p>';
+  document.getElementById('storage').textContent = fmtBytes(d.storage_bytes) + ' / ' + fmtBytes(d.storage_limit);
+  document.getElementById('storageBar').style.width = Math.min(100, 100 * d.storage_bytes / d.storage_limit) + '%';
+}
+async function refreshEvents() {
+  const ev = await api('/api/admin/proctor/events?limit=60');
+  document.getElementById('events').innerHTML = ev.map(e =>
+    '<figure>' + (e.image_size > 0
+      ? '<img loading="lazy" data-full="/api/admin/proctor/events/' + e.id + '/image" src="/api/admin/proctor/events/' + e.id + '/image" alt="evidence">'
+      : '<div class="muted" style="height:150px;display:flex;align-items:center;justify-content:center;background:#e7ebf3;border-radius:4px">Không có ảnh</div>') +
+    '<figcaption><b>' + esc(e.username) + '</b> - ' + esc(e.full_name) + '<br>' + esc(e.note) + '<br><span class="muted">' + fmtDate(e.created_ts) + ' | ' + esc(e.client_ip) + '</span></figcaption></figure>'
+  ).join('') || '<p class="muted">Chưa có cảnh báo nào.</p>';
+  document.querySelectorAll('#events img').forEach(img => img.onclick = () => {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = '<img src="' + img.dataset.full + '">';
+    m.onclick = () => m.remove();
+    document.body.appendChild(m);
+  });
+}
+requireLogin(document.getElementById('login'), 'admin', () => {
+  document.getElementById('main').classList.remove('hidden');
+  refreshMachines().catch(() => {}); refreshEvents().catch(() => {});
+  setInterval(() => refreshMachines().catch(() => {}), 3000);
+  setInterval(() => refreshEvents().catch(() => {}), 10000);
+});
+</script>
+</body>
+</html>

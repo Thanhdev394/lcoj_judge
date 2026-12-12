@@ -1,0 +1,148 @@
+//! Router Axum, loi API va phuc vu tai nguyen giao dien nhung trong binary (rust-embed).
+
+pub mod admin;
+pub mod auth;
+pub mod contest;
+pub mod proctor;
+pub mod ranking;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use rust_embed::RustEmbed;
+use serde_json::json;
+
+use crate::Shared;
+
+#[derive(RustEmbed)]
+#[folder = "assets/"]
+struct Assets;
+
+#[derive(Debug)]
+pub struct ApiError(pub StatusCode, pub String);
+
+impl ApiError {
+    pub fn new(code: StatusCode, msg: impl Into<String>) -> Self {
+        ApiError(code, msg.into())
+    }
+    pub fn bad(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, msg)
+    }
+    pub fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "login required")
+    }
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, msg)
+    }
+    pub fn not_found(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, msg)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        eprintln!("[db] {e}");
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("database error: {e}"))
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        eprintln!("[error] {e:#}");
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+async fn health(State(state): State<Shared>) -> impl IntoResponse {
+    let db_ok = sqlx::query("SELECT 1").execute(&state.pool).await.is_ok();
+    let code = if db_ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (code, Json(json!({ "ok": db_ok, "service": "lcoj-judge", "version": env!("CARGO_PKG_VERSION") })))
+}
+
+fn mime_for(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "application/javascript; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn static_handler(uri: Uri) -> Response {
+    let raw = uri.path().trim_start_matches('/');
+    let path = match raw {
+        "" | "index" => "index.html",
+        "ranking" => "ranking.html",
+        "admin" => "admin.html",
+        "proctor" => "proctor.html",
+        other => other,
+    };
+    match Assets::get(path) {
+        Some(file) => (
+            [(header::CONTENT_TYPE, mime_for(path)), (header::CACHE_CONTROL, "no-cache")],
+            file.data.into_owned(),
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+pub fn router(state: Shared) -> Router {
+    let alert_limit = state.cfg.proctor.max_image_bytes + 4096;
+    Router::new()
+        .route("/api/health", get(health))
+        // Xac thuc
+        .route("/api/login", post(auth::login))
+        .route("/api/logout", post(auth::logout))
+        .route("/api/me", get(auth::me))
+        // Thi sinh
+        .route("/api/contest", get(contest::current))
+        .route("/api/tasks", get(contest::list_tasks))
+        .route("/api/tasks/:id/statement", get(contest::statement))
+        .route("/api/submit", post(contest::submit))
+        .route("/api/submissions", get(contest::my_submissions))
+        .route("/api/submissions/:id", get(contest::submission_detail))
+        // Bang diem
+        .route("/api/ranking", get(ranking::api_ranking))
+        .route("/ws/ranking", get(ranking::ws_ranking))
+        // Giam thi
+        .route("/api/proctor/heartbeat", post(proctor::heartbeat))
+        .route("/api/proctor/alert", post(proctor::alert).layer(DefaultBodyLimit::max(alert_limit)))
+        .route("/api/admin/proctor/status", get(proctor::status))
+        .route("/api/admin/proctor/events", get(proctor::events))
+        .route("/api/admin/proctor/events/:id/image", get(proctor::event_image))
+        // Quan tri
+        .route("/api/admin/contests", get(admin::list_contests).post(admin::save_contest))
+        .route("/api/admin/tasks", get(admin::list_tasks).post(admin::save_task))
+        .route("/api/admin/tasks/:id", delete(admin::delete_task))
+        .route("/api/admin/tasks/:id/statement", post(admin::upload_statement))
+        .route("/api/admin/tasks/:id/testcases", get(admin::list_testcases))
+        .route("/api/admin/tasks/:id/testgen", post(admin::testgen))
+        .route("/api/admin/tasks/:id/export-themis", get(admin::export_themis))
+        .route("/api/admin/tasks/:id/rejudge", post(admin::rejudge_task))
+        .route("/api/admin/submissions", get(admin::list_submissions))
+        .route("/api/admin/submissions/:id/rejudge", post(admin::rejudge))
+        .route("/api/admin/users", get(admin::list_users))
+        .route("/api/admin/users/generate", post(admin::generate_users))
+        .route("/api/admin/users/import-excel", post(admin::import_users))
+        .route("/api/admin/users/password", post(admin::set_password))
+        .route("/api/admin/tickets.pdf", get(admin::tickets_pdf))
+        .route("/api/admin/export.csv", get(admin::export_csv))
+        .fallback(static_handler)
+        .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
+        .with_state(state)
+}

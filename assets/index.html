@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCOJ-Judge - Cổng thí sinh</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">LCOJ-Judge</span>
+  <span id="contestName" class="muted"></span>
+  <span class="spacer"></span>
+  <span id="clock" class="clock hidden"></span>
+  <a href="/ranking" target="_blank">Bảng điểm</a>
+  <span id="who"></span>
+  <a href="#" id="logout" class="hidden" onclick="doLogout(); return false;">Đăng xuất</a>
+</div>
+
+<div id="login"></div>
+
+<div id="main" class="wrap hidden">
+  <div id="notStarted" class="banner hidden">Kỳ thi chưa bắt đầu. Đề bài sẽ hiển thị khi đến giờ.</div>
+  <div class="grid2">
+    <div>
+      <div class="card">
+        <h2>Danh sách bài</h2>
+        <table class="compact" id="taskTable"><tbody></tbody></table>
+      </div>
+    </div>
+    <div>
+      <div class="card" id="taskPane">
+        <p class="muted">Chọn một bài ở bên trái.</p>
+      </div>
+      <div class="card hidden" id="submitPane">
+        <h3>Nộp bài</h3>
+        <div class="row">
+          <label>Ngôn ngữ
+            <select id="lang"><option value="cpp">C++17 (g++ -O2)</option><option value="python">Python 3</option></select>
+          </label>
+          <label>Tải tệp mã nguồn
+            <input type="file" id="codeFile" accept=".cpp,.cc,.cxx,.c,.py,.txt">
+          </label>
+          <button id="submitBtn">Nộp bài</button>
+          <span id="submitMsg"></span>
+        </div>
+        <textarea id="code" rows="16" spellcheck="false" placeholder="Dán mã nguồn vào đây hoặc chọn tệp"></textarea>
+      </div>
+      <div class="card hidden" id="subPane">
+        <h3>Bài nộp của bạn</h3>
+        <table class="compact" id="subTable">
+          <thead><tr><th>#</th><th>Thời điểm</th><th>Ngôn ngữ</th><th>Trạng thái</th><th>Điểm</th><th>Thời gian</th><th>Bộ nhớ</th><th>Nhập/Xuất</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card hidden" id="detailPane"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let me = null, tasks = [], current = null, serverSkew = 0, contest = null, camVideo = null;
+const ioLabel = { auto: 'Tự nhận diện', stdio: 'Bàn phím/màn hình (stdin/stdout)', file: 'Tệp' };
+
+function tickClock() {
+  const el = document.getElementById('clock');
+  if (!contest || (!contest.start_ts && !contest.end_ts)) { el.classList.add('hidden'); return; }
+  const now = Date.now() / 1000 + serverSkew;
+  el.classList.remove('hidden');
+  if (contest.start_ts && now < contest.start_ts) el.textContent = 'Bắt đầu sau ' + fmtDur(contest.start_ts - now);
+  else if (contest.end_ts && now <= contest.end_ts) el.textContent = 'Còn lại ' + fmtDur(contest.end_ts - now);
+  else if (contest.end_ts) el.textContent = 'Đã kết thúc';
+  else el.textContent = 'Đang diễn ra';
+}
+
+async function loadTasks() {
+  const d = await api('/api/tasks');
+  contest = d.contest; serverSkew = d.server_now - Date.now() / 1000;
+  document.getElementById('contestName').textContent = contest.name;
+  document.getElementById('notStarted').classList.toggle('hidden', d.started !== false);
+  tasks = d.tasks;
+  const tb = document.querySelector('#taskTable tbody');
+  tb.innerHTML = tasks.map(t =>
+    '<tr class="clickable ' + (current && current.id === t.id ? 'selected' : '') + '" data-id="' + t.id + '">' +
+    '<td><b>' + esc(t.code) + '</b><br><span class="muted">' + esc(t.title) + '</span></td>' +
+    '<td style="text-align:right">' + (t.best || 0).toFixed(2) + ' / ' + t.max_score + '<br><span class="muted">' + t.tries + ' lần nộp</span></td></tr>'
+  ).join('') || '<tr><td class="muted">Chưa có bài nào.</td></tr>';
+  tb.querySelectorAll('tr.clickable').forEach(tr => tr.onclick = () => selectTask(+tr.dataset.id));
+  tickClock();
+}
+
+function selectTask(id) {
+  current = tasks.find(t => t.id === id);
+  if (!current) return;
+  document.querySelectorAll('#taskTable tr').forEach(tr => tr.classList.toggle('selected', +tr.dataset.id === id));
+  const t = current;
+  let html = '<h2>' + esc(t.code) + ' - ' + esc(t.title) + '</h2>' +
+    '<p class="muted">Giới hạn thời gian: <b>' + t.time_limit_ms + ' ms</b> | Bộ nhớ: <b>' + Math.round(t.memory_limit_kb / 1024) + ' MB</b> | Điểm tối đa: <b>' + t.max_score + '</b><br>' +
+    'Chế độ nhập/xuất: <b>' + esc(ioLabel[t.io_mode] || t.io_mode) + '</b>';
+  if (t.io_mode !== 'stdio') html += ' | Tệp vào/ra: <b>' + esc(t.input_file) + '</b> / <b>' + esc(t.output_file) + '</b>';
+  html += '</p>';
+  if (t.has_pdf) html += '<iframe class="pdf" src="/api/tasks/' + t.id + '/statement"></iframe>' +
+    '<p><a href="/api/tasks/' + t.id + '/statement" target="_blank">Mở đề PDF trong tab mới</a></p>';
+  if (t.statement_text) html += '<pre class="log" style="background:#f8fafc;color:#1b2333;max-height:none">' + esc(t.statement_text) + '</pre>';
+  if (!t.has_pdf && !t.statement_text) html += '<p class="muted">Bài này chưa có đề.</p>';
+  document.getElementById('taskPane').innerHTML = html;
+  document.getElementById('submitPane').classList.remove('hidden');
+  document.getElementById('subPane').classList.remove('hidden');
+  document.getElementById('detailPane').classList.add('hidden');
+  loadSubs();
+}
+
+async function loadSubs() {
+  if (!current) return;
+  const rows = await api('/api/submissions?task_id=' + current.id);
+  const tb = document.querySelector('#subTable tbody');
+  tb.innerHTML = rows.map(s =>
+    '<tr class="clickable" data-id="' + s.id + '"><td>' + s.id + '</td><td>' + fmtDate(s.created_ts) + '</td><td>' + esc(s.language) + '</td>' +
+    '<td>' + badge(s.status) + ((s.status === 'RUNNING' || s.status === 'PENDING') ? ' ' + s.progress_done + '/' + s.progress_total : '') + '</td>' +
+    '<td>' + s.score.toFixed(2) + '</td><td>' + s.time_ms + ' ms</td><td>' + s.memory_kb + ' KB</td><td>' + esc(s.io_used) + '</td></tr>'
+  ).join('') || '<tr><td colspan="8" class="muted">Chưa nộp bài nào.</td></tr>';
+  tb.querySelectorAll('tr.clickable').forEach(tr => tr.onclick = () => showDetail(+tr.dataset.id));
+}
+
+async function showDetail(id) {
+  const d = await api('/api/submissions/' + id);
+  const s = d.submission;
+  let html = '<h3>Bài nộp #' + s.id + ' ' + badge(s.status) + ' - ' + s.score.toFixed(2) + ' điểm</h3>';
+  if (d.compile_log) html += '<p><b>Thông báo biên dịch / hệ thống</b></p><pre class="log">' + esc(d.compile_log) + '</pre>';
+  if (d.results.length) {
+    html += '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Kết quả</th><th>Thời gian</th><th>Bộ nhớ</th><th>Điểm</th><th>Ghi chú</th></tr></thead><tbody>' +
+      d.results.map(r => '<tr><td>' + r.idx + '</td><td>' + esc(r.group_name) + '</td><td>' + badge(r.verdict) + '</td><td>' + r.time_ms +
+        ' ms</td><td>' + r.memory_kb + ' KB</td><td>' + r.score.toFixed(2) + '</td><td>' + esc(r.message || '') + '</td></tr>').join('') +
+      '</tbody></table>';
+  }
+  const pane = document.getElementById('detailPane');
+  pane.innerHTML = html;
+  pane.classList.remove('hidden');
+}
+
+document.getElementById('codeFile').onchange = async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  document.getElementById('code').value = await f.text();
+  if (/\.py$/i.test(f.name)) document.getElementById('lang').value = 'python';
+  else if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) document.getElementById('lang').value = 'cpp';
+};
+
+document.getElementById('submitBtn').onclick = async () => {
+  const msg = document.getElementById('submitMsg');
+  msg.className = ''; msg.textContent = '';
+  try {
+    const r = await api('/api/submit', { json: {
+      task_id: current.id,
+      language: document.getElementById('lang').value,
+      code: document.getElementById('code').value } });
+    msg.className = 'okmsg'; msg.textContent = 'Đã nộp, mã bài #' + r.id;
+    loadSubs();
+  } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
+};
+
+function openSocket() {
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  const ws = new WebSocket(proto + location.host + '/ws/ranking');
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'submission' && m.user_id === me.user_id) { loadSubs(); loadTasks(); }
+    } catch (e) { /* bo qua */ }
+  };
+  ws.onclose = () => setTimeout(openSocket, 3000);
+}
+
+/* ---- Giam sat (anti-cheat): heartbeat 5 giay + canh bao co anh JPEG ---- */
+function startProctor() {
+  const beat = () => api('/api/proctor/heartbeat', { json: { hostname: location.hostname + ' / ' + (navigator.platform || '') } }).catch(() => {});
+  beat(); setInterval(beat, 5000);
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } }).then(stream => {
+      camVideo = document.createElement('video');
+      camVideo.muted = true; camVideo.playsInline = true; camVideo.srcObject = stream; camVideo.play();
+    }).catch(() => {});
+  }
+  let last = 0;
+  const alertNow = async (note) => {
+    const now = Date.now();
+    if (now - last < 10000) return;
+    last = now;
+    let body = null;
+    try {
+      if (camVideo && camVideo.videoWidth) {
+        const c = document.createElement('canvas');
+        c.width = 640; c.height = Math.round(640 * camVideo.videoHeight / camVideo.videoWidth);
+        c.getContext('2d').drawImage(camVideo, 0, 0, c.width, c.height);
+        body = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.6));
+        if (body && body.size > 1000000) body = null;
+      }
+    } catch (e) { body = null; }
+    fetch('/api/proctor/alert?note=' + encodeURIComponent(note), { method: 'POST', credentials: 'same-origin', body: body || undefined }).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) alertNow('Chuyển tab hoặc thu nhỏ trình duyệt'); });
+  window.addEventListener('blur', () => alertNow('Cửa sổ làm bài mất tiêu điểm'));
+  document.addEventListener('paste', () => alertNow('Dán nội dung vào trình duyệt'));
+}
+
+requireLogin(document.getElementById('login'), null, async (user) => {
+  me = user;
+  document.getElementById('who').textContent = user.username + (user.full_name ? ' - ' + user.full_name : '');
+  document.getElementById('logout').classList.remove('hidden');
+  document.getElementById('main').classList.remove('hidden');
+  await loadTasks();
+  setInterval(tickClock, 1000);
+  openSocket();
+  if (user.role === 'student') startProctor();
+  else document.getElementById('who').innerHTML += ' (<a href="/admin">trang giáo viên</a>)';
+});
+</script>
+</body>
+</html>

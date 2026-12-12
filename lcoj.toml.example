@@ -1,0 +1,32 @@
+# LCOJ-Judge - cau hinh mau. Sao chep thanh lcoj.toml canh lcoj-judge.exe va sua cho phu hop.
+# Moi gia tri co the bi ghi de bang bien moi truong (xem README.md).
+
+[server]
+bind = "0.0.0.0"
+port = 8080
+
+[database]
+# MariaDB / MySQL. Ten co so du lieu cuoi URL se duoc tu dong tao neu chua co.
+# Mo bang HeidiSQL voi cung thong tin ket noi de xem du lieu.
+url = "mysql://root:@127.0.0.1:3306/lcoj"
+
+[tools]
+# Duong dan trinh bien dich / thong dich. Tren Windows co the la
+# "C:/msys64/mingw64/bin/g++.exe" va "C:/Python312/python.exe".
+gpp = "g++"
+python = "python3"
+
+[judge]
+# So bai cham song song toi da (1 = cham tuan tu).
+parallel = 2
+# Thoi gian toi da cho moi lan bien dich (ms).
+compile_timeout_ms = 60000
+# Thu muc lam viec tam (de trong = thu muc tam cua he dieu hanh).
+work_dir = ""
+
+[proctor]
+# Gioi han moi anh vi pham (byte) va tong dung luong luu tru (byte).
+max_image_bytes = 1048576
+max_total_bytes = 524288000
+# Mot may duoc coi la Offline neu qua so giay nay khong co heartbeat.
+offline_after_sec = 15

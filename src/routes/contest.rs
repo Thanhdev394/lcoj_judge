@@ -1,0 +1,271 @@
+//! Cong thi sinh: xem de, nop bai, xem ket qua tung test.
+
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{MySqlPool, Row};
+
+use super::auth::{require_user, SessionInfo};
+use super::{ApiError, ApiResult};
+use crate::judge::{self, Lang};
+use crate::models::{Contest, Submission, SubmissionResult, Task, CONTEST_COLS, SUB_COLS, TASK_COLS};
+use crate::Shared;
+
+const MAX_CODE_BYTES: usize = 256 * 1024;
+const MAX_ACTIVE_SUBMISSIONS: i64 = 5;
+
+pub fn now_ts() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Lay ky thi theo id, hoac ky thi moi nhat neu khong chi dinh.
+pub async fn resolve_contest(pool: &MySqlPool, id: Option<i64>) -> ApiResult<Contest> {
+    let c = match id {
+        Some(id) => {
+            sqlx::query_as::<_, Contest>(&format!("SELECT {CONTEST_COLS} FROM contests WHERE id=?"))
+                .bind(id)
+                .fetch_optional(pool)
+                .await?
+        }
+        None => {
+            sqlx::query_as::<_, Contest>(&format!("SELECT {CONTEST_COLS} FROM contests ORDER BY id DESC LIMIT 1"))
+                .fetch_optional(pool)
+                .await?
+        }
+    };
+    c.ok_or_else(|| ApiError::not_found("no contest"))
+}
+
+#[derive(Deserialize)]
+pub struct ContestQuery {
+    pub contest_id: Option<i64>,
+}
+
+pub async fn current(State(state): State<Shared>, Query(q): Query<ContestQuery>) -> ApiResult<Json<Value>> {
+    let c = resolve_contest(&state.pool, q.contest_id).await?;
+    Ok(Json(json!({ "contest": c, "server_now": now_ts() })))
+}
+
+fn started(c: &Contest, now: i64) -> bool {
+    c.start_ts.map(|s| now >= s).unwrap_or(true)
+}
+
+fn ended(c: &Contest, now: i64) -> bool {
+    c.end_ts.map(|e| now > e).unwrap_or(false)
+}
+
+pub async fn list_tasks(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ContestQuery>,
+) -> ApiResult<Json<Value>> {
+    let s = require_user(&state, &headers)?;
+    let c = resolve_contest(&state.pool, q.contest_id).await?;
+    let now = now_ts();
+    if s.role != "admin" && !started(&c, now) {
+        return Ok(Json(json!({ "contest": c, "server_now": now, "started": false, "tasks": [] })));
+    }
+    let tasks = sqlx::query_as::<_, Task>(&format!(
+        "SELECT {TASK_COLS} FROM tasks WHERE contest_id=? ORDER BY position, id"
+    ))
+    .bind(c.id)
+    .fetch_all(&state.pool)
+    .await?;
+    let rows = sqlx::query(
+        "SELECT task_id, MAX(score) AS best, COUNT(*) AS tries FROM submissions WHERE user_id=? GROUP BY task_id",
+    )
+    .bind(s.user_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut best: HashMap<i64, (f64, i64)> = HashMap::new();
+    for r in rows {
+        let tid: i64 = r.try_get("task_id")?;
+        let b: f64 = r.try_get("best")?;
+        let t: i64 = r.try_get("tries")?;
+        best.insert(tid, (b, t));
+    }
+    let list: Vec<Value> = tasks
+        .into_iter()
+        .map(|t| {
+            let (b, tries) = best.get(&t.id).copied().unwrap_or((0.0, 0));
+            let mut v = serde_json::to_value(&t).unwrap_or(Value::Null);
+            if let Value::Object(m) = &mut v {
+                m.insert("best".into(), json!(b));
+                m.insert("tries".into(), json!(tries));
+            }
+            v
+        })
+        .collect();
+    Ok(Json(json!({ "contest": c, "server_now": now, "started": true, "tasks": list })))
+}
+
+pub async fn statement(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Response> {
+    let s = require_user(&state, &headers)?;
+    let row = sqlx::query(
+        "SELECT t.statement_pdf, CAST(UNIX_TIMESTAMP(c.start_time) AS SIGNED) AS start_ts \
+         FROM tasks t JOIN contests c ON c.id=t.contest_id WHERE t.id=?",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(row) = row else { return Err(ApiError::not_found("task not found")) };
+    let start_ts: Option<i64> = row.try_get("start_ts")?;
+    if s.role != "admin" && start_ts.map(|st| now_ts() < st).unwrap_or(false) {
+        return Err(ApiError::forbidden("contest has not started"));
+    }
+    let pdf: Option<Vec<u8>> = row.try_get("statement_pdf")?;
+    match pdf {
+        Some(bytes) if !bytes.is_empty() => Ok((
+            [
+                (header::CONTENT_TYPE, "application/pdf"),
+                (header::CONTENT_DISPOSITION, "inline; filename=\"statement.pdf\""),
+            ],
+            bytes,
+        )
+            .into_response()),
+        _ => Err(ApiError::not_found("no PDF statement for this task")),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SubmitReq {
+    pub task_id: i64,
+    pub language: String,
+    pub code: String,
+}
+
+pub async fn submit(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<SubmitReq>,
+) -> ApiResult<Json<Value>> {
+    let s = require_user(&state, &headers)?;
+    let lang = Lang::parse(&req.language).ok_or_else(|| ApiError::bad("language must be cpp or python"))?;
+    if req.code.trim().is_empty() {
+        return Err(ApiError::bad("source code is empty"));
+    }
+    if req.code.len() > MAX_CODE_BYTES {
+        return Err(ApiError::bad("source code is larger than 256 KB"));
+    }
+    let row = sqlx::query(
+        "SELECT t.contest_id FROM tasks t WHERE t.id=?",
+    )
+    .bind(req.task_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(row) = row else { return Err(ApiError::not_found("task not found")) };
+    let contest_id: i64 = row.try_get("contest_id")?;
+    if s.role != "admin" {
+        let c = resolve_contest(&state.pool, Some(contest_id)).await?;
+        let now = now_ts();
+        if !started(&c, now) {
+            return Err(ApiError::forbidden("contest has not started"));
+        }
+        if ended(&c, now) {
+            return Err(ApiError::forbidden("contest has ended"));
+        }
+        let (active,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM submissions WHERE user_id=? AND status IN ('PENDING','RUNNING')",
+        )
+        .bind(s.user_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if active >= MAX_ACTIVE_SUBMISSIONS {
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many submissions waiting to be judged"));
+        }
+    }
+    let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM testcases WHERE task_id=?")
+        .bind(req.task_id)
+        .fetch_one(&state.pool)
+        .await?;
+    let res = sqlx::query(
+        "INSERT INTO submissions (user_id, task_id, language, source_code, status, progress_total) \
+         VALUES (?,?,?,?, 'PENDING', ?)",
+    )
+    .bind(s.user_id)
+    .bind(req.task_id)
+    .bind(lang.as_str())
+    .bind(&req.code)
+    .bind(total)
+    .execute(&state.pool)
+    .await?;
+    let id = res.last_insert_id() as i64;
+    judge::broadcast(&state, id, s.user_id, req.task_id, "PENDING", 0.0, 0, total);
+    let _ = state.queue.send(id);
+    Ok(Json(json!({ "id": id, "status": "PENDING" })))
+}
+
+#[derive(Deserialize)]
+pub struct SubListQuery {
+    pub task_id: Option<i64>,
+}
+
+pub async fn my_submissions(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<SubListQuery>,
+) -> ApiResult<Json<Vec<Submission>>> {
+    let s = require_user(&state, &headers)?;
+    let rows = sqlx::query_as::<_, Submission>(&format!(
+        "SELECT {SUB_COLS} FROM submissions WHERE user_id=? AND (? IS NULL OR task_id=?) ORDER BY id DESC LIMIT 50"
+    ))
+    .bind(s.user_id)
+    .bind(q.task_id)
+    .bind(q.task_id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+fn can_see(s: &SessionInfo, owner: i64) -> bool {
+    s.role == "admin" || s.user_id == owner
+}
+
+pub async fn submission_detail(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    let s = require_user(&state, &headers)?;
+    let sub = sqlx::query_as::<_, Submission>(&format!("SELECT {SUB_COLS} FROM submissions WHERE id=?"))
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::not_found("submission not found"))?;
+    if !can_see(&s, sub.user_id) {
+        return Err(ApiError::forbidden("not your submission"));
+    }
+    let extra = sqlx::query("SELECT compile_log, source_code FROM submissions WHERE id=?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    let compile_log: Option<String> = extra.try_get("compile_log")?;
+    let source: String = extra.try_get("source_code")?;
+    let mut results = sqlx::query_as::<_, SubmissionResult>(
+        "SELECT idx, group_name, verdict, time_ms, memory_kb, score, message FROM submission_results \
+         WHERE submission_id=? ORDER BY idx",
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?;
+    if s.role != "admin" {
+        // Khong lo du lieu test an: chi cho xem thong diep chi tiet o nhom sample.
+        for r in results.iter_mut() {
+            if r.group_name != "sample" {
+                r.message = None;
+            }
+        }
+    }
+    Ok(Json(json!({
+        "submission": sub,
+        "compile_log": compile_log,
+        "source": source,
+        "results": results
+    })))
+}
