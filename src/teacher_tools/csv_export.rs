@@ -51,7 +51,15 @@ mod tests {
 
     #[test]
     fn csv_has_bom_and_marks() {
-        let contest = Contest { id: 1, name: "c".into(), start_ts: None, end_ts: None, admit_k: 1, logo_url: String::new() };
+        let contest = Contest {
+            id: 1,
+            name: "c".into(),
+            start_ts: None,
+            end_ts: None,
+            admit_k: 1,
+            logo_url: String::new(),
+            enable_webcam: 0,
+        };
         let cell = BoardCell {
             state: "ac".into(),
             status: "AC".into(),
