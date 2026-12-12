@@ -16,11 +16,15 @@ calamine = "0.26"
 futures-util = "0.3"
 printpdf = "0.7"
 rand = "0.8"
-rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql", "derive"] }
+# sqlx dung TLS rustls (khong dung native-tls/openssl) de cross-compile
+# ra lcoj-judge.exe (x86_64-pc-windows-gnu) tren Linux khong vuong linker.
+# "derive" giu lai de cac derive(FromRow) trong models.rs bien dich duoc;
+# "macros" duoc bat theo yeu cau nhung code chi dung truy van dong
+# sqlx::query / sqlx::query_as, tuyet doi khong dung macro sqlx::query!.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "mysql", "chrono", "macros", "derive"] }
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"
@@ -31,11 +35,15 @@ zip = { version = "=2.2.3", default-features = false, features = ["deflate"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# Win32_NetworkManagement_IpHelper + Win32_Networking_WinSock dung cho viec
+# quet IP LAN (GetAdaptersAddresses) trong src/main.rs.
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
 ] }
 
 [profile.release]

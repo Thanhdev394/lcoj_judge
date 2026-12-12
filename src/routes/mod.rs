@@ -1,4 +1,8 @@
-//! Router Axum, loi API va phuc vu tai nguyen giao dien nhung trong binary (rust-embed).
+//! Router Axum, loi API va phuc vu tai nguyen giao dien nhung trong binary.
+//!
+//! Toan bo HTML/CSS/JS/SVG trong `assets/` duoc nhung truc tiep vao binary
+//! bang `include_str!` (khong dung rust-embed, khong doc tep ngoai luc chay),
+//! nen `lcoj-judge.exe` chay doc lap o bat ky thu muc nao.
 
 pub mod admin;
 pub mod auth;
@@ -11,14 +15,32 @@ use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use rust_embed::RustEmbed;
 use serde_json::json;
 
 use crate::Shared;
 
-#[derive(RustEmbed)]
-#[folder = "assets/"]
-struct Assets;
+// Giao dien nhung trong binary bang include_str! (duong dan tu src/routes/).
+const INDEX_HTML: &str = include_str!("../../assets/index.html");
+const RANKING_HTML: &str = include_str!("../../assets/ranking.html");
+const ADMIN_HTML: &str = include_str!("../../assets/admin.html");
+const PROCTOR_HTML: &str = include_str!("../../assets/proctor.html");
+const APP_CSS: &str = include_str!("../../assets/app.css");
+const APP_JS: &str = include_str!("../../assets/app.js");
+const LOGO_SVG: &str = include_str!("../../assets/logo.svg");
+
+/// Tra cuu tai nguyen tinh da nhung theo duong dan (khong co doc tep).
+fn asset(path: &str) -> Option<&'static str> {
+    match path {
+        "index.html" => Some(INDEX_HTML),
+        "ranking.html" => Some(RANKING_HTML),
+        "admin.html" => Some(ADMIN_HTML),
+        "proctor.html" => Some(PROCTOR_HTML),
+        "app.css" => Some(APP_CSS),
+        "app.js" => Some(APP_JS),
+        "logo.svg" => Some(LOGO_SVG),
+        _ => None,
+    }
+}
 
 #[derive(Debug)]
 pub struct ApiError(pub StatusCode, pub String);
@@ -91,10 +113,10 @@ async fn static_handler(uri: Uri) -> Response {
         "proctor" => "proctor.html",
         other => other,
     };
-    match Assets::get(path) {
-        Some(file) => (
+    match asset(path) {
+        Some(data) => (
             [(header::CONTENT_TYPE, mime_for(path)), (header::CACHE_CONTROL, "no-cache")],
-            file.data.into_owned(),
+            data.as_bytes(),
         )
             .into_response(),
         None => (StatusCode::NOT_FOUND, "not found").into_response(),

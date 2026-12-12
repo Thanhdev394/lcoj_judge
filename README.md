@@ -1,8 +1,8 @@
 # LCOJ-Judge
 
 Online Judge dạng **một tệp thực thi duy nhất** (`lcoj-judge.exe`) viết bằng Rust, chạy trực tiếp trên Windows 10/11 và dùng
-**MariaDB / MySQL** (mở trực tiếp bằng **HeidiSQL**). Toàn bộ giao diện HTML/CSS/JS được nhúng vào tệp thực thi bằng `rust-embed`,
-không cần cài thêm máy chủ web hay thư mục tài nguyên.
+**MariaDB / MySQL** (mở trực tiếp bằng **HeidiSQL**). Toàn bộ giao diện HTML/CSS/JS được nhúng vào tệp thực thi bằng `include_str!`,
+không cần cài thêm máy chủ web hay thư mục tài nguyên (mật khẩu gốc của thí sinh lưu ở cột `plain_ticket_pwd`, xem trực tiếp trên HeidiSQL).
 
 ## Vận hành 3 bước cho giáo viên
 
@@ -26,7 +26,8 @@ không cần cài thêm máy chủ web hay thư mục tài nguyên.
    python = "C:/Python312/python.exe"
    ```
 
-2. Nhấp đúp `lcoj-judge.exe` (hoặc chạy trong `cmd`). Khi thấy dòng `dang chay tai http://0.0.0.0:8080` là xong.
+2. Nhấp đúp `lcoj-judge.exe` (hoặc chạy trong `cmd`). Khi thấy dòng `dang chay tai http://0.0.0.0:8080` là xong;
+   server còn in danh sách `http://<IP LAN>:8080` (quét card mạng IPv4 nội bộ) để máy khác trong phòng thi truy cập.
 3. Tài khoản quản trị mặc định: **`admin` / `admin123`** (hãy đổi ngay ở trang giáo viên, thẻ "Thí sinh", mục "Đổi mật khẩu").
 4. Mở cổng 8080 trên tường lửa Windows để các máy thí sinh truy cập `http://<IP-máy-chủ>:8080`.
 

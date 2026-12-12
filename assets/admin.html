@@ -327,7 +327,7 @@ $('u_tickets').onclick = () => {
 async function loadUsers() {
   const d = await api('/api/admin/users');
   document.querySelector('#userTable tbody').innerHTML = d.users.map(u =>
-    '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.initial_password) + '</td></tr>').join('');
+    '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.plain_ticket_pwd || u.initial_password || '') + '</td></tr>').join('');
 }
 $('u_reload').onclick = loadUsers;
 $('p_go').onclick = async () => {
