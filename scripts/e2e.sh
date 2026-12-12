@@ -15,7 +15,12 @@ WORK="$(mktemp -d)"
 trap 'rm -f "$ADMIN_JAR" "$STUDENT_JAR"; rm -rf "$WORK"' EXIT
 
 log() { echo "[e2e] $*"; }
-fail() { echo "[e2e] FAIL: $*" >&2; exit 1; }
+fail() {
+  local where="${BASH_SOURCE[1]:-?}:${BASH_LINENO[0]:-?}"
+  echo "[e2e] FAIL ($where): $*" >&2
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error::E2E FAIL ($where): $*"; fi
+  exit 1
+}
 
 # doc JSON tu stdin, tinh bieu thuc python co bien d (json da parse).
 json_get() {
