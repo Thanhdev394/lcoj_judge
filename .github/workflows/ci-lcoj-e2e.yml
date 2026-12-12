@@ -34,10 +34,34 @@ jobs:
           sudo apt-get install -y --no-install-recommends g++ gcc-mingw-w64-x86-64
 
       - name: cargo check
-        run: cargo check --all-targets
+        run: |
+          set -o pipefail
+          if ! cargo check --all-targets 2>&1 | tee check.log; then
+            echo "::error::cargo check that bai, cac dong loi:"
+            grep -E "^error(\[[^]]*\])?: " check.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            {
+              echo "### cargo check loi (tail)"
+              echo '```'
+              tail -80 check.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: cargo test
-        run: cargo test
+        run: |
+          set -o pipefail
+          if ! cargo test 2>&1 | tee test.log; then
+            echo "::error::cargo test that bai, cac dong loi:"
+            grep -E "^error(\[[^]]*\])?: |panicked at|test .* FAILED" test.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            {
+              echo "### cargo test loi (tail)"
+              echo '```'
+              tail -100 test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: cargo build (server chay E2E)
         run: cargo build
