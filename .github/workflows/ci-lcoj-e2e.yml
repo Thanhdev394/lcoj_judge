@@ -95,6 +95,17 @@ jobs:
         if: always()
         run: cat server.log || true
 
+      - name: Upload check.log khi loi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: |
+            check.log
+            test.log
+            cross-build.log
+          if-no-files-found: ignore
+
       - name: Cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu)
         run: |
           set -o pipefail
