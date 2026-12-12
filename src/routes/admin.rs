@@ -584,7 +584,7 @@ pub async fn upload_testcases(
         return Err(ApiError::bad("khong ghep duoc cap .inp/.o tu cac tep da tai len"));
     }
     let (max_idx, has_sample): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE(MAX(idx), 0), COALESCE(SUM(CASE WHEN group_name='sample' THEN 1 ELSE 0), 0) \
+        "SELECT COALESCE(MAX(idx), 0), COALESCE(SUM(CASE WHEN group_name='sample' THEN 1 ELSE 0 END), 0) \
          FROM testcases WHERE task_id=?",
     )
     .bind(id)
