@@ -195,7 +195,7 @@ pub async fn submit(
     .bind(total)
     .execute(&state.pool)
     .await?;
-    let id = res.last_insert_id() as i64;
+    let id = res.last_insert_rowid() as i64;
     judge::broadcast(&state, id, s.user_id, req.task_id, "PENDING", 0.0, 0, total);
     let _ = state.queue.send(id);
     Ok(Json(json!({ "id": id, "status": "PENDING" })))

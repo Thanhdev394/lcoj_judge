@@ -96,7 +96,7 @@ pub async fn save_contest(
             .bind(&logo)
             .execute(&state.pool)
             .await?;
-            r.last_insert_id() as i64
+            r.last_insert_rowid() as i64
         }
     };
     Ok(Json(json!({ "id": id })))
@@ -240,7 +240,7 @@ pub async fn save_task(
             ApiError::from(e)
         }
     })?;
-    Ok(Json(json!({ "id": res.last_insert_id() as i64 })))
+    Ok(Json(json!({ "id": res.last_insert_rowid() as i64 })))
 }
 
 pub async fn delete_task(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
@@ -374,8 +374,8 @@ pub async fn testgen(
         .bind(id)
         .bind(t.idx as i64)
         .bind(t.group)
-        .bind(t.input.as_bytes())
-        .bind(t.output.as_bytes())
+        .bind(&t.input)
+        .bind(&t.output)
         .execute(&mut *tx)
         .await?;
     }
