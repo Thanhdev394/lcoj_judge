@@ -33,6 +33,20 @@ esac
 log "health OK"
 
 # ---------------------------------------------------------------------------
+# 0b. Phien ban build (/api/version: version, git_hash, build_date)
+# ---------------------------------------------------------------------------
+ver=$(curl -sf "$BASE/api/version") || fail "/api/version that bai"
+echo "$ver" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d.get("version"), d
+assert d.get("git_hash"), d
+assert len(d.get("build_date", "")) == 10 and d["build_date"][4] == "-", d
+print("version %s (%s - %s)" % (d["version"], d["git_hash"], d["build_date"]))
+' || fail "version fields khong day du: $ver"
+log "/api/version OK: $ver"
+
+# ---------------------------------------------------------------------------
 # 1. Dang nhap admin
 # ---------------------------------------------------------------------------
 curl -sf -c "$ADMIN_JAR" -H 'Content-Type: application/json' \
@@ -332,5 +346,144 @@ assert hit[0]["image_size"] > 0, "anh khong duoc luu"
 print("proctor: alert da nhan, anh %d byte" % hit[0]["image_size"])
 ' || fail "xac nhan proctor alert that bai"
 log "proctor alert OK: nhan anh JPEG, luu thanh cong"
+
+# ---------------------------------------------------------------------------
+# 12. Cong tac webcam tren ky thi (enable_webcam, mac dinh TAT)
+# ---------------------------------------------------------------------------
+contest_json=$(curl -sf "$BASE/api/contest") || fail "lay ky thi that bai"
+cid_e2e=$(echo "$contest_json" | json_get 'd["contest"]["id"]')
+webcam=$(echo "$contest_json" | json_get 'd["contest"]["enable_webcam"]')
+[ "$webcam" = "0" ] || [ "$webcam" = "1" ] || fail "enable_webcam khong co: $webcam"
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"id\": $cid_e2e, \"name\": \"Ky thi mac dinh\", \"enable_webcam\": 1}" \
+  "$BASE/api/admin/contests" >/dev/null || fail "bat webcam that bai"
+w2=$(curl -sf "$BASE/api/contest?contest_id=$cid_e2e" | json_get 'd["contest"]["enable_webcam"]')
+[ "$w2" = "1" ] || fail "enable_webcam van $w2 sau khi bat"
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"id\": $cid_e2e, \"name\": \"Ky thi mac dinh\", \"enable_webcam\": 0}" \
+  "$BASE/api/admin/contests" >/dev/null || fail "tat webcam that bai"
+w3=$(curl -sf "$BASE/api/contest?contest_id=$cid_e2e" | json_get 'd["contest"]["enable_webcam"]')
+[ "$w3" = "0" ] || fail "enable_webcam van $w3 sau khi tat"
+log "enable_webcam OK: bat/tat duoc, mac dinh TAT"
+
+# ---------------------------------------------------------------------------
+# 13. De bai dinh kem PDF (upload JSON base64 + doc lai + xoa)
+# ---------------------------------------------------------------------------
+pdf_b64=$(python3 -c '
+import base64
+pdf = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+       b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n"
+       b"xref\n0 4\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF\n")
+print(base64.b64encode(pdf).decode())')
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"pages\": [{\"content_type\": \"application/pdf\", \"data_base64\": \"$pdf_b64\"}]}" \
+  "$BASE/api/admin/tasks/$task_id/statement" >/dev/null || fail "upload de PDF that bai"
+stmt_code=$(curl -s -b "$ADMIN_JAR" -o "$WORK/stmt.pdf" -w '%{http_code}' "$BASE/api/tasks/$task_id/statement")
+[ "$stmt_code" = "200" ] || fail "doc de PDF: HTTP $stmt_code"
+head -c 4 "$WORK/stmt.pdf" | grep -q '%PDF' || fail "khong doc duoc noi dung PDF"
+curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/tasks/$task_id/statement" >/dev/null \
+  || fail "xoa de dinh kem that bai"
+stmt_code2=$(curl -s -b "$ADMIN_JAR" -o /dev/null -w '%{http_code}' "$BASE/api/tasks/$task_id/statement")
+[ "$stmt_code2" = "404" ] || fail "sau khi xoa de van tra HTTP $stmt_code2"
+log "upload/xoa de PDF OK"
+
+# ---------------------------------------------------------------------------
+# 14. Tai bo test (zip Themis + nhieu tep phang) + them/xoa test le
+# ---------------------------------------------------------------------------
+upt_json=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d '{
+  "code": "UPTEST", "title": "Bai tai test", "io_mode": "stdio",
+  "time_limit_ms": 1000, "memory_limit_kb": 262144, "max_score": 100, "checker": "token"
+}' "$BASE/api/admin/tasks") || fail "tao bai UPTEST that bai"
+upt_id=$(echo "$upt_json" | json_get 'd["id"]')
+
+python3 - "$WORK/tests.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("Tasks/UPTEST/Test01/UPTEST.INP", "1\n")
+    z.writestr("Tasks/UPTEST/Test01/UPTEST.OUT", "1\n")
+    z.writestr("Tasks/UPTEST/Test02/UPTEST.INP", "1 2 3\n")
+    z.writestr("Tasks/UPTEST/Test02/UPTEST.OUT", "6\n")
+    z.writestr("README.md", "bo test mau")
+PY
+up_b64=$(base64 -w0 "$WORK/tests.zip" 2>/dev/null || base64 "$WORK/tests.zip" | tr -d '\n')
+up=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"zip_base64\": \"$up_b64\"}" "$BASE/api/admin/tasks/$upt_id/testcases/upload") \
+  || fail "tai zip test that bai"
+n_imp=$(echo "$up" | json_get 'd["imported"]')
+[ "$n_imp" = "2" ] || fail "zip: imported=$n_imp (ky vong 2)"
+tcs=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks/$upt_id/testcases") || fail "danh sach test that bai"
+n_tc=$(echo "$tcs" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+[ "$n_tc" = "2" ] || fail "sau zip co $n_tc test"
+grp=$(echo "$tcs" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["group_name"])')
+[ "$grp" = "sample" ] || fail "cap dau tien phai la sample, co $grp"
+
+f_b64=$(printf '7\n' | base64 -w0)
+up2=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"files\": [{\"name\": \"01.inp\", \"data_base64\": \"$f_b64\"}, {\"name\": \"01.out\", \"data_base64\": \"$f_b64\"}]}" \
+  "$BASE/api/admin/tasks/$upt_id/testcases/upload") || fail "tai nhieu tep that bai"
+n2=$(echo "$up2" | json_get 'd["imported"]')
+[ "$n2" = "1" ] || fail "nhieu tep: imported=$n2 (ky vong 1)"
+
+man=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"group": "corner", "input": "42\n", "output": "42\n"}' \
+  "$BASE/api/admin/tasks/$upt_id/testcases/manual") || fail "them test le that bai"
+tc_id=$(echo "$man" | json_get 'd["id"]')
+prev=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/testcases/$tc_id/data?kind=input")
+[ "$prev" = "42" ] || fail "xem truoc input = '$prev' (ky vong 42)"
+curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/testcases/$tc_id" >/dev/null \
+  || fail "xoa test le that bai"
+n_tc2=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks/$upt_id/testcases" | \
+  python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+[ "$n_tc2" = "3" ] || fail "sau xoa le co $n_tc2 test (ky vong 3)"
+log "quan ly test OK: zip Themis, nhieu tep, them/xoa le, xem truoc"
+
+# ---------------------------------------------------------------------------
+# 15. Testgen: so test le (1) va cau truc empty / single / line
+# ---------------------------------------------------------------------------
+gen_one() {
+  local code="$1" sample_in="$2" sample_out="$3" hint="$4" num="$5" expect_shape="$6" expect_n="$7"
+  local payload tg shape n
+  payload=$(python3 -c '
+import json, sys
+print(json.dumps({
+    "code_chuan": sys.argv[1], "language": "python",
+    "sample_inp": sys.argv[2], "sample_out": sys.argv[3],
+    "max_n": 100, "max_val": 1000000000, "min_val": None,
+    "num_tests": int(sys.argv[4]), "structure_hint": sys.argv[5],
+}))' "$code" "$sample_in" "$sample_out" "$num" "$hint")
+  tg=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+    -d "$payload" "$BASE/api/admin/tasks/$upt_id/testgen") || fail "testgen ($expect_shape) that bai"
+  shape=$(echo "$tg" | json_get 'd["shape"]')
+  [ "$shape" = "$expect_shape" ] || fail "testgen shape=$shape (ky vong $expect_shape)"
+  n=$(echo "$tg" | json_get 'len(d["tests"])')
+  [ "$n" = "$expect_n" ] || fail "testgen $expect_shape: $n test (ky vong $expect_n)"
+  log "testgen $expect_shape OK: num_tests=$num -> $n test"
+}
+
+gen_one 'print("Hello World!")' '' 'Hello World!
+' 'empty' 1 'empty' 1
+
+gen_one 'n = int(input()); print(n * 2)' '5
+' '10
+' 'auto' 3 'single' 3
+
+gen_one 'print(sum(map(int, input().split())))' '1 2 3
+' '6
+' 'auto' 4 'line' 4
+
+# ---------------------------------------------------------------------------
+# 16. Dong bo 2 chieu sample_input / sample_output voi tab Tu sinh test
+# ---------------------------------------------------------------------------
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "{\"id\": $upt_id, \"sample_input\": \"1 2 3\", \"sample_output\": \"6\"}" \
+  "$BASE/api/admin/tasks" >/dev/null || fail "luu sample that bai"
+si=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks?contest_id=$cid_e2e" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+t = next(x for x in d["tasks"] if x["id"] == int(sys.argv[1]))
+print(t.get("sample_input") or "")' "$upt_id")
+[ "$si" = "1 2 3" ] || fail "sample_input khong dong bo: '$si'"
+log "dong bo sample_input/sample_output OK"
 
 log "TOAN BO E2E PASS"

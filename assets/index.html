@@ -21,19 +21,19 @@
 
 <div id="main" class="wrap hidden">
   <div id="notStarted" class="banner hidden">Kỳ thi chưa bắt đầu. Đề bài sẽ hiển thị khi đến giờ.</div>
-  <div class="grid2">
-    <div>
-      <div class="card">
-        <h2>Danh sách bài</h2>
-        <table class="compact" id="taskTable"><tbody></tbody></table>
-      </div>
-    </div>
-    <div>
-      <div class="card" id="taskPane">
-        <p class="muted">Chọn một bài ở bên trái.</p>
-      </div>
+
+  <div id="taskListPane" class="card">
+    <h2>Danh sách bài</h2>
+    <table class="compact" id="taskTable"><tbody></tbody></table>
+  </div>
+
+  <div id="problemLayout" class="problem-layout hidden">
+    <!-- Cot trai (~75%): de bai, sample, nop bai, bai nop -->
+    <div class="pmain">
+      <div class="card" id="stmtPane"></div>
       <div class="card hidden" id="submitPane">
         <h3>Nộp bài</h3>
+        <div id="adminNotice" class="banner hidden">Bạn đang đăng nhập bằng tài khoản quản trị viên. Lượt nộp thử của bạn chỉ dùng để kiểm tra và không được tính vào bảng xếp hạng.</div>
         <div class="row">
           <label>Ngôn ngữ
             <select id="lang"><option value="cpp">C++17 (g++ -O2)</option><option value="python">Python 3</option></select>
@@ -44,7 +44,8 @@
           <button id="submitBtn">Nộp bài</button>
           <span id="submitMsg"></span>
         </div>
-        <textarea id="code" rows="16" spellcheck="false" placeholder="Dán mã nguồn vào đây hoặc chọn tệp"></textarea>
+        <div id="codeHint" class="dropzone-hint">Kéo-thả tệp mã nguồn (.cpp, .c, .cc, .cxx, .py, .txt) vào khung dưới hoặc chọn tệp. Tab / Shift+Tab thụt lề, Enter giữ lề, Ctrl+Enter để nộp.</div>
+        <textarea id="code" rows="16" spellcheck="false" placeholder="Dán mã nguồn vào đây hoặc kéo-thả tệp"></textarea>
       </div>
       <div class="card hidden" id="subPane">
         <h3>Bài nộp của bạn</h3>
@@ -55,12 +56,26 @@
       </div>
       <div class="card hidden" id="detailPane"></div>
     </div>
+
+    <!-- Cot phai (~25%): hanh dong + thong so bai -->
+    <aside class="pside">
+      <div class="card">
+        <button class="side-btn" id="jumpSubmit">Nộp bài (Submit solution)</button>
+        <div class="side-links">
+          <a href="#" id="linkAllSubs">Tất cả bài nộp</a>
+          <a href="/ranking" target="_blank">Bảng điểm</a>
+          <a href="#" id="backToList">Danh sách bài</a>
+        </div>
+        <div class="info-block" id="taskInfo"></div>
+      </div>
+    </aside>
   </div>
 </div>
 
 <script src="/app.js"></script>
 <script>
 let me = null, tasks = [], current = null, serverSkew = 0, contest = null, camVideo = null;
+let codeEditor = null;
 const ioLabel = { auto: 'Tự nhận diện', stdio: 'Bàn phím/màn hình (stdin/stdout)', file: 'Tệp' };
 
 function tickClock() {
@@ -90,26 +105,146 @@ async function loadTasks() {
   tickClock();
 }
 
+function fmtLimitMs(ms) {
+  if (ms >= 1000 && ms % 1000 === 0) return (ms / 1000) + '.0s';
+  if (ms >= 1000) return (ms / 1000).toFixed(1) + 's';
+  return ms + 'ms';
+}
+
+function renderStatement(t) {
+  const parts = [];
+  parts.push('<div class="statement-head"><h1>' + esc(t.code) + ' - ' + esc(t.title) + '</h1>' +
+    ((t.has_pdf || t.statement_pages > 0)
+      ? '<button class="secondary view-pdf" id="togglePdf">Xem dạng PDF / Ảnh</button>' : '') +
+    '</div>');
+
+  const stmtText = (t.statement_text || '').trim();
+  if (stmtText) {
+    parts.push('<div class="stmt-section"><h3>Đề bài</h3><div class="stmt-body">' + esc(stmtText) + '</div></div>');
+  }
+  if (t.input_spec && t.input_spec.trim()) {
+    parts.push('<div class="stmt-section"><h3>Dữ liệu vào (Input)</h3><div class="stmt-body">' + esc(t.input_spec) + '</div></div>');
+  }
+  if (t.output_spec && t.output_spec.trim()) {
+    parts.push('<div class="stmt-section"><h3>Dữ liệu ra (Output)</h3><div class="stmt-body">' + esc(t.output_spec) + '</div></div>');
+  }
+
+  // Khung sample co nut Copy.
+  const sampleIn = t.sample_input != null ? t.sample_input : '';
+  const sampleOut = t.sample_output != null ? t.sample_output : '';
+  if ((sampleIn && sampleIn.trim()) || (sampleOut && sampleOut.trim())) {
+    parts.push('<div class="stmt-section"><h3>Sample</h3>');
+    if (sampleIn && sampleIn.trim()) {
+      parts.push('<div class="sample-box"><div class="sample-label">Sample Input</div>' +
+        '<button class="copy-btn" data-copy="' + esc(sampleIn) + '">Copy</button>' +
+        '<pre>' + esc(sampleIn) + '</pre></div>');
+    }
+    if (sampleOut && sampleOut.trim()) {
+      parts.push('<div class="sample-box"><div class="sample-label">Sample Output</div>' +
+        '<button class="copy-btn" data-copy="' + esc(sampleOut) + '">Copy</button>' +
+        '<pre>' + esc(sampleOut) + '</pre></div>');
+    }
+    parts.push('</div>');
+  }
+
+  if (t.note_text && t.note_text.trim()) {
+    parts.push('<div class="stmt-section"><h3>Ghi chú (Note)</h3><div class="stmt-body">' + esc(t.note_text) + '</div></div>');
+  }
+
+  // De PDF / nhieu anh: iframe hoac danh sach anh theo thu tu trang.
+  if (t.has_pdf || t.statement_pages > 0) {
+    let media;
+    if (t.statement_type && t.statement_type.indexOf('image/') === 0 && t.statement_pages > 0) {
+      let imgs = '';
+      for (let i = 0; i < t.statement_pages; i++) {
+        imgs += '<img loading="lazy" src="/api/tasks/' + t.id + '/statement?page=' + i + '" alt="Trang ' + (i + 1) + '">';
+      }
+      media = '<div class="stmt-images" id="stmtMedia">' + imgs + '</div>';
+    } else {
+      media = '<div id="stmtMedia"><iframe class="pdf" src="/api/tasks/' + t.id + '/statement"></iframe>' +
+        '<p><a href="/api/tasks/' + t.id + '/statement" target="_blank">Mở đề trong tab mới</a></p></div>';
+    }
+    parts.push('<div class="stmt-section">' + media + '</div>');
+  } else if (!stmtText) {
+    parts.push('<p class="muted">Bài này chưa có đề.</p>');
+  }
+
+  if (!stmtText && !t.input_spec && !t.output_spec && !(sampleIn && sampleIn.trim()) && !t.note_text) {
+    // da hien loi o tren
+  }
+  return parts.join('');
+}
+
+function renderTaskInfo(t) {
+  const rows = [];
+  rows.push(['Điểm số (Points)', t.max_score.toFixed(2) + (t.best ? ' - đã đạt ' + Number(t.best).toFixed(2) : '')]);
+  rows.push(['Thời gian (Time limit)', fmtLimitMs(t.time_limit_ms)]);
+  rows.push(['Bộ nhớ (Memory limit)', Math.round(t.memory_limit_kb / 1024) + 'M']);
+  if (t.io_mode === 'stdio') {
+    rows.push(['Input', 'stdin']);
+    rows.push(['Output', 'stdout']);
+  } else {
+    rows.push(['Input', t.io_mode === 'file' ? t.input_file : 'stdin / ' + t.input_file]);
+    rows.push(['Output', t.io_mode === 'file' ? t.output_file : 'stdout / ' + t.output_file]);
+  }
+  rows.push(['Ngôn ngữ cho phép', 'C++, Python']);
+  const icons = {
+    'Điểm số (Points)': 'M4 4h16v6H4zM4 14h16v6H4z',
+    'Thời gian (Time limit)': 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5h-2v6l5 3 1-1.7-4-2.3z',
+    'Bộ nhớ (Memory limit)': 'M4 6h16v12H4zM8 10h8v4H8z',
+    'Input': 'M4 6h16v12H4zM4 10h16',
+    'Output': 'M4 6h16v12H4zM4 14h16',
+    'Ngôn ngữ cho phép': 'M8 4l-5 8 5 8M16 4l5 8-5 8'
+  };
+  return rows.map(([lbl, val]) =>
+    '<div class="info-row"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="' +
+    (icons[lbl] || icons['Điểm số (Points)']) + '"/></svg></span>' +
+    '<span class="lbl">' + esc(lbl) + '</span><span class="val">' + esc(val) + '</span></div>'
+  ).join('');
+}
+
 function selectTask(id) {
   current = tasks.find(t => t.id === id);
   if (!current) return;
-  document.querySelectorAll('#taskTable tr').forEach(tr => tr.classList.toggle('selected', +tr.dataset.id === id));
   const t = current;
-  let html = '<h2>' + esc(t.code) + ' - ' + esc(t.title) + '</h2>' +
-    '<p class="muted">Giới hạn thời gian: <b>' + t.time_limit_ms + ' ms</b> | Bộ nhớ: <b>' + Math.round(t.memory_limit_kb / 1024) + ' MB</b> | Điểm tối đa: <b>' + t.max_score + '</b><br>' +
-    'Chế độ nhập/xuất: <b>' + esc(ioLabel[t.io_mode] || t.io_mode) + '</b>';
-  if (t.io_mode !== 'stdio') html += ' | Tệp vào/ra: <b>' + esc(t.input_file) + '</b> / <b>' + esc(t.output_file) + '</b>';
-  html += '</p>';
-  if (t.has_pdf) html += '<iframe class="pdf" src="/api/tasks/' + t.id + '/statement"></iframe>' +
-    '<p><a href="/api/tasks/' + t.id + '/statement" target="_blank">Mở đề PDF trong tab mới</a></p>';
-  if (t.statement_text) html += '<pre class="log" style="background:#f8fafc;color:#1b2333;max-height:none">' + esc(t.statement_text) + '</pre>';
-  if (!t.has_pdf && !t.statement_text) html += '<p class="muted">Bài này chưa có đề.</p>';
-  document.getElementById('taskPane').innerHTML = html;
+  document.getElementById('taskListPane').classList.add('hidden');
+  document.getElementById('problemLayout').classList.remove('hidden');
+  document.getElementById('stmtPane').innerHTML = renderStatement(t);
+  document.getElementById('taskInfo').innerHTML = renderTaskInfo(t);
   document.getElementById('submitPane').classList.remove('hidden');
   document.getElementById('subPane').classList.remove('hidden');
   document.getElementById('detailPane').classList.add('hidden');
+  document.getElementById('adminNotice').classList.toggle('hidden', !me || me.role !== 'admin');
+  const toggle = document.getElementById('togglePdf');
+  if (toggle) toggle.onclick = () => {
+    const m = document.getElementById('stmtMedia');
+    if (!m) return;
+    const hidden = m.classList.toggle('hidden');
+    toggle.textContent = hidden ? 'Xem dạng PDF / Ảnh' : 'Ẩn đề PDF / Ảnh';
+    if (!hidden) m.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  document.querySelectorAll('#stmtPane .copy-btn').forEach(b => {
+    b.onclick = () => copyText(b.getAttribute('data-copy') || '', b);
+  });
+  if (!codeEditor) codeEditor = new CodeEditor(document.getElementById('code'), doSubmit);
   loadSubs();
 }
+
+function backToList() {
+  document.getElementById('problemLayout').classList.add('hidden');
+  document.getElementById('taskListPane').classList.remove('hidden');
+  current = null;
+  loadTasks();
+}
+document.getElementById('backToList').onclick = (ev) => { ev.preventDefault(); backToList(); };
+document.getElementById('jumpSubmit').onclick = () => {
+  document.getElementById('submitPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => document.getElementById('code').focus(), 350);
+};
+document.getElementById('linkAllSubs').onclick = (ev) => {
+  ev.preventDefault();
+  document.getElementById('subPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
 
 async function loadSubs() {
   if (!current) return;
@@ -145,9 +280,21 @@ document.getElementById('codeFile').onchange = async (ev) => {
   document.getElementById('code').value = await f.text();
   if (/\.py$/i.test(f.name)) document.getElementById('lang').value = 'python';
   else if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) document.getElementById('lang').value = 'cpp';
+  if (codeEditor) codeEditor.renderLines();
 };
 
-document.getElementById('submitBtn').onclick = async () => {
+// Keo-tha tep ma nguon vao khung nop bai.
+attachDropzone(document.getElementById('code'), document.getElementById('codeHint'),
+  /\.(cpp|cc|cxx|c|py|txt)$/i, async (files) => {
+    const f = files[0];
+    document.getElementById('code').value = await f.text();
+    if (/\.py$/i.test(f.name)) document.getElementById('lang').value = 'python';
+    else if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) document.getElementById('lang').value = 'cpp';
+    if (codeEditor) codeEditor.renderLines();
+  });
+
+async function doSubmit() {
+  if (!current) return;
   const msg = document.getElementById('submitMsg');
   msg.className = ''; msg.textContent = '';
   try {
@@ -158,7 +305,8 @@ document.getElementById('submitBtn').onclick = async () => {
     msg.className = 'okmsg'; msg.textContent = 'Đã nộp, mã bài #' + r.id;
     loadSubs();
   } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
-};
+}
+document.getElementById('submitBtn').onclick = doSubmit;
 
 function openSocket() {
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -172,11 +320,14 @@ function openSocket() {
   ws.onclose = () => setTimeout(openSocket, 3000);
 }
 
-/* ---- Giam sat (anti-cheat): heartbeat 5 giay + canh bao co anh JPEG ---- */
+/* ---- Giam sat (anti-cheat): heartbeat 5 giay + canh bao co anh JPEG ----
+   Webcam chi duoc yeu cau quyen khi ky thi bat `enable_webcam`; khi tat van
+   giu phat hien chuyen tab (visibilitychange), roi cua so (blur). */
 function startProctor() {
   const beat = () => api('/api/proctor/heartbeat', { json: { hostname: location.hostname + ' / ' + (navigator.platform || '') } }).catch(() => {});
   beat(); setInterval(beat, 5000);
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  const wantCam = contest && Number(contest.enable_webcam) === 1;
+  if (wantCam && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } }).then(stream => {
       camVideo = document.createElement('video');
       camVideo.muted = true; camVideo.playsInline = true; camVideo.srcObject = stream; camVideo.play();

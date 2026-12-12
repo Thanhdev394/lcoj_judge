@@ -98,3 +98,159 @@ async function doLogout() {
   try { await api('/api/logout', { method: 'POST' }); } catch (e) { /* bo qua */ }
   location.reload();
 }
+
+/* ===========================================================================
+   Nang cap: trinh soan ma nguon, keo-tha tep, copy mau, nhan phien ban build.
+   =========================================================================== */
+
+/* Trinh soan co so dong: Tab/Shift+Tab thut le 4, Enter giu le, cuon dong so
+   dong dong bo, Ctrl+Enter goi onEnter(). Goi: new CodeEditor(textareaEl, onEnter) */
+class CodeEditor {
+  constructor(ta, onEnter) {
+    this.ta = ta;
+    this.onEnter = onEnter;
+    this.gutter = document.createElement('div');
+    this.gutter.className = 'gutter';
+    const wrap = document.createElement('div');
+    wrap.className = 'code-editor';
+    ta.parentNode.insertBefore(wrap, ta);
+    wrap.appendChild(this.gutter);
+    wrap.appendChild(ta);
+    this.wrap = wrap;
+    this.renderLines();
+    ta.addEventListener('input', () => this.renderLines());
+    ta.addEventListener('scroll', () => this.syncScroll());
+    ta.addEventListener('keydown', (ev) => this.onKey(ev));
+  }
+  lineCount() {
+    const lines = this.ta.value.split('\n').length;
+    return Math.max(lines, 1);
+  }
+  renderLines() {
+    const n = this.lineCount();
+    let s = '';
+    for (let i = 1; i <= n; i++) s += i + '\n';
+    this.gutter.textContent = s;
+    this.syncScroll();
+  }
+  syncScroll() {
+    this.gutter.scrollTop = this.ta.scrollTop;
+  }
+  onKey(ev) {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+      // Ctrl+Enter: nop bai / chay sinh test.
+      ev.preventDefault();
+      if (this.onEnter) this.onEnter();
+      return;
+    }
+    if (ev.key === 'Tab') {
+      ev.preventDefault();
+      const ta = this.ta;
+      const start = ta.selectionStart, end = ta.selectionEnd;
+      if (ev.shiftKey) {
+        // Shift+Tab: bo 4 dau cach dau dong (hoac dau dong dang chon).
+        const ls = ta.value.lastIndexOf('\n', start - 1) + 1;
+        const head = ta.value.slice(ls, start);
+        const cut = head.startsWith('    ') ? 4 : (head.startsWith(' ') ? 1 : 0);
+        if (cut > 0) {
+          ta.value = ta.value.slice(0, ls) + ta.value.slice(ls + cut);
+          ta.selectionStart = Math.max(ls, start - cut);
+          ta.selectionEnd = Math.max(ls, end - cut);
+        }
+      } else {
+        ta.value = ta.value.slice(0, start) + '    ' + ta.value.slice(end);
+        ta.selectionStart = ta.selectionEnd = start + 4;
+      }
+      this.renderLines();
+    } else if (ev.key === 'Enter') {
+      // Tu dong giu muc thut le cua dong hien tai.
+      ev.preventDefault();
+      const ta = this.ta;
+      const start = ta.selectionStart, end = ta.selectionEnd;
+      const ls = ta.value.lastIndexOf('\n', start - 1) + 1;
+      const lineHead = ta.value.slice(ls, start);
+      const indent = (lineHead.match(/^[ \t]*/) || [''])[0];
+      const extra = indent + (lineHead.trimEnd().endsWith('{') ? '    ' : '');
+      ta.value = ta.value.slice(0, start) + '\n' + extra + ta.value.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + 1 + extra.length;
+      this.renderLines();
+    }
+  }
+}
+
+/* Gan vung keo-tha / chon tep: onFiles(FileList) duoc goi khi co tep. */
+function attachDropzone(el, hintEl, acceptRe, onFiles) {
+  const handle = (files) => {
+    if (!files || !files.length) return;
+    const list = [];
+    for (const f of files) {
+      if (!acceptRe || acceptRe.test(f.name)) list.push(f);
+    }
+    if (list.length) onFiles(list);
+  };
+  ['dragenter', 'dragover'].forEach((t) => el.addEventListener(t, (ev) => {
+    ev.preventDefault();
+    if (hintEl) hintEl.classList.add('dragover');
+    if (el.classList) el.classList.add('dragover');
+  }));
+  ['dragleave', 'drop'].forEach((t) => el.addEventListener(t, (ev) => {
+    ev.preventDefault();
+    if (hintEl) hintEl.classList.remove('dragover');
+    if (el.classList) el.classList.remove('dragover');
+  }));
+  el.addEventListener('drop', (ev) => handle(ev.dataTransfer && ev.dataTransfer.files));
+  // Keo tep vao trang van chay duoc (neu keo len component khac).
+  if (hintEl) {
+    hintEl.addEventListener('dragover', (ev) => ev.preventDefault());
+    hintEl.addEventListener('drop', (ev) => { ev.preventDefault(); handle(ev.dataTransfer && ev.dataTransfer.files); });
+  }
+}
+
+/* Doc file thanh chuoi base64 (khong kem dau tien data:). */
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',', 2)[1] || '');
+    r.onerror = () => reject(r.error || new Error('doc tep that bai'));
+    r.readAsDataURL(file);
+  });
+}
+
+/* Sao chep text vao clipboard, hien "Da sao chep" tren nut. */
+async function copyText(text, btn) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = 'Da sao chep';
+      setTimeout(() => { btn.textContent = old; }, 1200);
+    }
+  } catch (e) { /* bo qua */ }
+}
+
+/* Nhan phien ban build o goc duoi phai (goi /api/version mot lan). */
+async function mountBuildWatermark() {
+  const el = document.createElement('div');
+  el.className = 'buildwatermark';
+  document.body.appendChild(el);
+  try {
+    const v = await api('/api/version');
+    el.textContent = 'LCOJ-Judge | build v' + v.version + '-patch (' + v.git_hash + ' - ' + v.build_date + ')';
+  } catch (e) {
+    el.textContent = 'LCOJ-Judge';
+  }
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', mountBuildWatermark);
+} else {
+  mountBuildWatermark();
+}

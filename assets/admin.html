@@ -27,6 +27,7 @@
   <div class="tabs" id="tabs">
     <button data-tab="contest" class="active">Kỳ thi</button>
     <button data-tab="tasks">Bài thi</button>
+    <button data-tab="testcases">Quản lý test</button>
     <button data-tab="testgen">Tự sinh test</button>
     <button data-tab="users">Thí sinh</button>
     <button data-tab="export">Xuất kết quả</button>
@@ -43,6 +44,12 @@
         <label>Kết thúc <input id="c_end" type="datetime-local"></label>
         <label>Chỉ tiêu trúng tuyển K <input id="c_k" type="number" min="0" value="0"></label>
         <label>Địa chỉ ảnh logo trường <input id="c_logo" size="30" placeholder="/logo.svg hoặc URL"></label>
+      </div>
+      <div class="row">
+        <label class="row" style="flex-direction:row; align-items:center; gap:6px; font-size:14px; color:var(--text)">
+          <input type="checkbox" id="c_webcam" style="width:auto">
+          Yêu cầu giám sát Webcam (thí sinh sẽ bị xin quyền camera khi vào làm bài)
+        </label>
       </div>
       <button id="c_save">Lưu kỳ thi này</button>
       <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
@@ -75,13 +82,79 @@
       </div>
       <label class="muted">Đề bài dạng chữ (tùy chọn)</label>
       <textarea id="t_stmt" rows="4"></textarea>
+      <div class="row" style="align-items:stretch">
+        <label style="flex:1">Dữ liệu vào (Input)
+          <textarea id="t_inspec" rows="3" placeholder="Ví dụ: Dòng duy nhất chứa N (1 &lt;= N &lt;= 10^6)"></textarea>
+        </label>
+        <label style="flex:1">Dữ liệu ra (Output)
+          <textarea id="t_outspec" rows="3" placeholder="Ví dụ: In ra tổng dãy số"></textarea>
+        </label>
+        <label style="flex:1">Ghi chú (Note)
+          <textarea id="t_note" rows="3" placeholder="Ví dụ: Lưu ý đáp số vừa đủ 64-bit"></textarea>
+        </label>
+      </div>
+      <div class="row" style="align-items:stretch">
+        <label style="flex:1">Sample Input (đồng bộ với tab Tự sinh test)
+          <textarea id="t_sin" rows="4" placeholder="N&#10;1 2 3"></textarea>
+        </label>
+        <label style="flex:1">Sample Output (đồng bộ với tab Tự sinh test)
+          <textarea id="t_sout" rows="4" placeholder="6"></textarea>
+        </label>
+      </div>
+      <div class="row">
+        <label>Đề bài đính kèm (PDF hoặc nhiều ảnh, tối đa 20 MB)
+          <input type="file" id="t_stmt_file" accept=".pdf,image/png,image/jpeg,image/webp" multiple>
+        </label>
+        <button id="t_stmt_clear" class="danger">Xóa đề đính kèm</button>
+      </div>
+      <div id="t_stmt_hint" class="dropzone-hint">Chọn một tệp PDF hoặc nhiều ảnh (PNG/JPEG/WebP) cùng lúc; cũng có thể dán ảnh từ clipboard (Ctrl+V) vào ô này.</div>
+      <div id="t_stmt_preview" class="stmt-preview"></div>
       <p><button id="t_save">Lưu bài</button> <button id="t_reset" class="secondary">Bỏ chọn</button> <span id="t_msg"></span></p>
     </div>
     <div class="card">
       <h2>Danh sách bài</h2>
       <table class="compact" id="taskTable"><thead><tr>
-        <th>Mã</th><th>Tên</th><th>TL (ms)</th><th>RAM (MB)</th><th>Điểm</th><th>I/O</th><th>Tệp</th><th>Test</th><th>Đề PDF</th><th>Thao tác</th>
+        <th>Mã</th><th>Tên</th><th>TL (ms)</th><th>RAM (MB)</th><th>Điểm</th><th>I/O</th><th>Tệp</th><th>Test</th><th>Đề</th><th>Thao tác</th>
       </tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- QUAN LY TEST -->
+  <section id="tab-testcases" class="hidden">
+    <div class="card">
+      <h2>Tải lên bộ test có sẵn</h2>
+      <div class="row">
+        <label>Bài <select id="tc_task"></select></label>
+        <label>Tệp .zip (Themis Test01/TENBAI.INP hoặc phẳng 01.inp + 01.out)
+          <input type="file" id="tc_zip" accept=".zip">
+        </label>
+        <button id="tc_zip_up">Tải zip lên</button>
+      </div>
+      <div class="row">
+        <label>Hoặc chọn nhiều tệp .inp / .out cùng lúc (tự ghép cặp theo tên)
+          <input type="file" id="tc_files" accept=".inp,.out" multiple>
+        </label>
+        <button id="tc_files_up">Nạp nhiều tệp</button>
+      </div>
+      <div id="tc_msg"></div>
+    </div>
+    <div class="card">
+      <h2>Danh sách test của bài <button id="tc_reload" class="secondary">Tải lại</button></h2>
+      <table class="compact" id="tcTable"><thead><tr>
+        <th>#</th><th>Nhóm</th><th>Trọng số</th><th>Input</th><th>Output</th><th>Thao tác</th>
+      </tr></thead><tbody></tbody></table>
+      <div id="tc_preview" class="test-preview-panel hidden"></div>
+      <h3 style="margin-top:14px">Thêm một cặp test thủ công</h3>
+      <div class="row">
+        <label>Nhóm
+          <select id="tc_group"><option value="sample">sample</option><option value="corner" selected>corner</option><option value="overflow">overflow</option><option value="stress">stress</option></select>
+        </label>
+      </div>
+      <div class="row" style="align-items:stretch">
+        <label style="flex:1">Input <textarea id="tc_in" rows="4"></textarea></label>
+        <label style="flex:1">Output <textarea id="tc_out" rows="4"></textarea></label>
+      </div>
+      <button id="tc_add">Thêm test</button>
     </div>
   </section>
 
@@ -89,23 +162,54 @@
   <section id="tab-testgen" class="hidden">
     <div class="card">
       <h2>Engine tự sinh test chặt</h2>
-      <p class="muted">Bước 1: biên dịch code chuẩn và đối chiếu với sample. Bước 2: sinh test 4 tầng (sample, corner, overflow, stress). Bước 3: chạy code chuẩn để thu output và lưu vào cơ sở dữ liệu. Test cũ của bài sẽ bị thay thế.</p>
+      <details class="guide-box" id="g_guide">
+        <summary>Hướng dẫn chi tiết cách cấu hình &amp; sinh test chặt</summary>
+        <div class="guide-content">
+          <h4>Quy trình 3 bước</h4>
+          <ul>
+            <li>Bước 1: biên dịch code chuẩn và đối chiếu với <code>sample.inp</code> / <code>sample.out</code> (Token Checker).</li>
+            <li>Bước 2: sinh input theo cấu trúc đã chọn (xem bên dưới).</li>
+            <li>Bước 3: chạy code chuẩn trên mọi test để thu output và lưu vào cơ sở dữ liệu. Test cũ của bài sẽ bị thay thế.</li>
+          </ul>
+          <h4>Lựa chọn cấu trúc sample</h4>
+          <ul>
+            <li><code>auto</code> - tự nhận diện: empty, single, line, array, matrix, tree, graph, multi_test.</li>
+            <li><code>empty</code> - <code>sample.inp</code> trống hoàn toàn (bài không có dữ liệu vào như Hello World): giữ input trống cho mọi test.</li>
+            <li><code>single</code> - một dòng, một số nguyên duy nhất N: sinh test biên (0, 1, 2, max_val) và số ngẫu nhiên tới max_val.</li>
+            <li><code>line</code> - một dòng K số nguyên (ví dụ bài A B): sinh K số ngẫu nhiên và giá trị biên chạm trần max_val.</li>
+            <li><code>array</code> - dòng 1 là N, sau đó N số trên mỗi dòng; <code>matrix</code> - dòng 1 là r c, sau đó ma trận.</li>
+            <li><code>tree</code> / <code>graph</code> - N (N M) rồi N-1 (M) cạnh; <code>multi_test</code> - số test T rồi T khối array.</li>
+          </ul>
+          <h4>Ý nghĩa tham số</h4>
+          <ul>
+            <li><code>max_n</code>: kích thước kịch trần cho test stress (số phần tử / số đỉnh).</li>
+            <li><code>max_val</code>: giá trị tối đa của mỗi số (test overflow chạm 10^9 và max_val).</li>
+            <li><code>Số test</code>: từ 1 trở lên - 1 test chỉ tạo sample; 2-3 test gồm sample + corner; từ 4 test trở lên chia đủ 4 tầng (sample, corner, overflow, stress).</li>
+          </ul>
+          <h4>Lưu ý viết code chuẩn (C++)</h4>
+          <ul>
+            <li>Dùng <code>#include &lt;iostream&gt;</code> (hoặc cstdio), đọc từ <code>stdin</code> / ghi ra <code>stdout</code> nếu chế độ I/O của bài là stdio hoặc auto.</li>
+            <li>Code phải cho đúng output trên sample trước; sai sample hệ thống sẽ dừng và báo lỗi chi tiết.</li>
+          </ul>
+        </div>
+      </details>
       <div class="row">
         <label>Bài <select id="g_task"></select></label>
         <label>Ngôn ngữ code chuẩn <select id="g_lang"><option value="cpp">C++17</option><option value="python">Python 3</option></select></label>
         <label>N tối đa (max_n) <input id="g_n" type="number" min="2" value="100000"></label>
         <label>Giá trị tối đa (max_val) <input id="g_v" type="number" value="1000000000"></label>
         <label>Giá trị tối thiểu (tùy chọn) <input id="g_min" type="number" placeholder="tự suy ra"></label>
-        <label>Số test <input id="g_num" type="number" min="4" value="25"></label>
+        <label>Số test <input id="g_num" type="number" min="1" value="25"></label>
         <label>Cấu trúc
-          <select id="g_hint"><option>auto</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
+          <select id="g_hint"><option>auto</option><option>empty</option><option>single</option><option>line</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
         </label>
       </div>
-      <label class="muted">Code chuẩn</label>
+      <label class="muted">Code chuẩn (kéo-thả .cpp / .py / .txt vào đây; Tab thụt lề, Ctrl+Enter để chạy)</label>
+      <div id="g_code_hint" class="dropzone-hint">Kéo-thả tệp code chuẩn vào khung dưới hoặc bấm chọn tệp.</div>
       <textarea id="g_code" rows="12" spellcheck="false"></textarea>
       <div class="row" style="margin-top:8px">
-        <label style="flex:1">sample.inp <textarea id="g_sin" rows="5"></textarea></label>
-        <label style="flex:1">sample.out <textarea id="g_sout" rows="5"></textarea></label>
+        <label style="flex:1">sample.inp <span id="g_sin_hint" class="dropzone-hint"> (kéo-thả .inp / .txt)</span><textarea id="g_sin" rows="5"></textarea></label>
+        <label style="flex:1">sample.out <span id="g_sout_hint" class="dropzone-hint"> (kéo-thả .out / .txt)</span><textarea id="g_sout" rows="5"></textarea></label>
       </div>
       <button id="g_go">Tạo test tự động (1 lần bấm)</button> <span id="g_msg"></span>
       <div id="g_result"></div>
@@ -188,6 +292,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
   if (b.dataset.tab === 'users') loadUsers();
   if (b.dataset.tab === 'subs') loadSubs();
+  if (b.dataset.tab === 'testcases') loadTestcaseTab();
 });
 
 async function loadContests() {
@@ -206,6 +311,7 @@ function fillContest() {
   if (!c) return;
   $('c_name').value = c.name; $('c_start').value = toLocalInput(c.start_ts); $('c_end').value = toLocalInput(c.end_ts);
   $('c_k').value = c.admit_k; $('c_logo').value = c.logo_url; $('e_k').value = c.admit_k;
+  $('c_webcam').checked = Number(c.enable_webcam) === 1;
   $('e_rank').href = '/ranking?contest_id=' + c.id;
 }
 
@@ -214,7 +320,8 @@ async function saveContest(isNew) {
     const r = await api('/api/admin/contests', { json: {
       id: isNew ? null : cid, name: $('c_name').value + (isNew && contests.find(c => c.name === $('c_name').value) ? ' (mới)' : ''),
       start_ts: fromLocalInput($('c_start').value), end_ts: fromLocalInput($('c_end').value),
-      admit_k: +$('c_k').value || 0, logo_url: $('c_logo').value } });
+      admit_k: +$('c_k').value || 0, logo_url: $('c_logo').value,
+      enable_webcam: $('c_webcam').checked ? 1 : 0 } });
     cid = r.id; say($('c_msg'), 'Đã lưu kỳ thi #' + r.id); await loadContests();
   } catch (e) { say($('c_msg'), e.message, true); }
 }
@@ -225,16 +332,24 @@ async function loadTasks() {
   if (!cid) return;
   const d = await api('/api/admin/tasks?contest_id=' + cid);
   tasks = d.tasks;
-  $('g_task').innerHTML = tasks.map(t => '<option value="' + t.id + '">' + esc(t.code) + ' - ' + esc(t.title) + '</option>').join('');
-  document.querySelector('#taskTable tbody').innerHTML = tasks.map(t =>
-    '<tr><td><b>' + esc(t.code) + '</b></td><td>' + esc(t.title) + '</td><td>' + t.time_limit_ms + '</td><td>' + Math.round(t.memory_limit_kb / 1024) +
+  const taskOpts = tasks.map(t => '<option value="' + t.id + '">' + esc(t.code) + ' - ' + esc(t.title) + '</option>').join('');
+  $('g_task').innerHTML = taskOpts;
+  const tcSel = $('tc_task');
+  const prevTc = tcSel.value;
+  tcSel.innerHTML = taskOpts;
+  if (prevTc && tasks.find(t => '' + t.id === prevTc)) tcSel.value = prevTc;
+  document.querySelector('#taskTable tbody').innerHTML = tasks.map(t => {
+    const stmt = t.statement_pages > 0
+      ? (t.statement_type === 'application/pdf' ? 'PDF' : t.statement_pages + ' ảnh')
+      : (t.has_pdf ? 'PDF (cũ)' : '-');
+    return '<tr><td><b>' + esc(t.code) + '</b></td><td>' + esc(t.title) + '</td><td>' + t.time_limit_ms + '</td><td>' + Math.round(t.memory_limit_kb / 1024) +
     '</td><td>' + t.max_score + '</td><td>' + esc(t.io_mode) + '</td><td>' + esc(t.input_file) + ' / ' + esc(t.output_file) + '</td><td>' + t.tests +
-    '</td><td>' + (t.has_pdf ? 'có' : '-') + '</td><td>' +
+    '</td><td>' + stmt + '</td><td>' +
     '<button class="secondary" data-a="edit" data-id="' + t.id + '">Sửa</button> ' +
-    '<button class="secondary" data-a="pdf" data-id="' + t.id + '">Tải PDF</button> ' +
     '<a class="btn secondary" href="/api/admin/tasks/' + t.id + '/export-themis">Themis</a> ' +
     '<button class="secondary" data-a="rejudge" data-id="' + t.id + '">Chấm lại</button> ' +
-    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>').join('');
+    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>';
+  }).join('');
   document.querySelectorAll('#taskTable button').forEach(b => b.onclick = () => taskAction(b.dataset.a, +b.dataset.id));
 }
 
@@ -245,16 +360,14 @@ function taskAction(a, id) {
     $('t_name').value = t.title; $('t_tl').value = t.time_limit_ms; $('t_ml').value = Math.round(t.memory_limit_kb / 1024);
     $('t_score').value = t.max_score; $('t_io').value = t.io_mode; $('t_in').value = t.input_file; $('t_out').value = t.output_file;
     $('t_checker').value = t.checker; $('t_eps').value = t.float_eps; $('t_pos').value = t.position; $('t_stmt').value = t.statement_text || '';
-  } else if (a === 'pdf') {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf';
-    inp.onchange = async () => {
-      try {
-        const r = await fetch('/api/admin/tasks/' + id + '/statement', { method: 'POST', credentials: 'same-origin', body: inp.files[0] });
-        if (!r.ok) throw new Error((await r.json()).error);
-        say($('globalMsg'), 'Đã tải đề PDF cho ' + t.code); loadTasks();
-      } catch (e) { say($('globalMsg'), e.message, true); }
-    };
-    inp.click();
+    $('t_inspec').value = t.input_spec || ''; $('t_outspec').value = t.output_spec || ''; $('t_note').value = t.note_text || '';
+    $('t_sin').value = t.sample_input || ''; $('t_sout').value = t.sample_output || '';
+    // Dong bo 2 chieu: chon cung bai o tab Tu sinh test.
+    if ($('g_task').value !== '' + t.id) $('g_task').value = t.id;
+    fillGenSampleFromTask(t.id);
+    stmtPages = [];
+    refreshStmtPreview(t);
+    $('globalMsg').textContent = '';
   } else if (a === 'rejudge') {
     api('/api/admin/tasks/' + id + '/rejudge', { method: 'POST' }).then(r => say($('globalMsg'), 'Đã xếp hàng chấm lại ' + r.queued + ' bài nộp')).catch(e => say($('globalMsg'), e.message, true));
   } else if (a === 'del') {
@@ -264,8 +377,11 @@ function taskAction(a, id) {
 
 function resetTask() {
   editingTask = null; $('t_title').textContent = 'Thêm bài thi'; $('t_code').disabled = false;
-  ['t_code', 't_name', 't_in', 't_out', 't_stmt'].forEach(i => $(i).value = '');
+  ['t_code', 't_name', 't_in', 't_out', 't_stmt', 't_inspec', 't_outspec', 't_note', 't_sin', 't_sout'].forEach(i => $(i).value = '');
   $('t_tl').value = 1000; $('t_ml').value = 256; $('t_score').value = 100; $('t_io').value = 'auto'; $('t_checker').value = 'token'; $('t_eps').value = '0.000001'; $('t_pos').value = 0;
+  $('t_stmt_file').value = '';
+  stmtPages = [];
+  refreshStmtPreview(null);
 }
 $('t_reset').onclick = resetTask;
 $('t_save').onclick = async () => {
@@ -273,30 +389,250 @@ $('t_save').onclick = async () => {
     const body = { id: editingTask, contest_id: cid, code: $('t_code').value, title: $('t_name').value, statement_text: $('t_stmt').value,
       time_limit_ms: +$('t_tl').value, memory_limit_kb: Math.round(+$('t_ml').value * 1024), max_score: +$('t_score').value,
       io_mode: $('t_io').value, input_file: $('t_in').value, output_file: $('t_out').value, checker: $('t_checker').value,
-      float_eps: +$('t_eps').value, position: +$('t_pos').value };
-    await api('/api/admin/tasks', { json: body });
+      float_eps: +$('t_eps').value, position: +$('t_pos').value,
+      input_spec: $('t_inspec').value, output_spec: $('t_outspec').value, note_text: $('t_note').value,
+      sample_input: $('t_sin').value, sample_output: $('t_sout').value };
+    const r = await api('/api/admin/tasks', { json: body });
+    // Sau khi luu: neu co tep de da chon thi luu luon vao trang de bai.
+    if (stmtPages.length) await uploadStatementPages(r.id);
     say($('t_msg'), 'Đã lưu'); resetTask(); loadTasks();
   } catch (e) { say($('t_msg'), e.message, true); }
 };
 
-$('g_go').onclick = async () => {
+// ---------------------------------------------------------------------------
+// De bai dinh kem: PDF / nhieu anh + paste clipboard + xem truoc thumbnail
+// ---------------------------------------------------------------------------
+let stmtPages = []; // [{content_type, name, url (preview), data_base64?}]
+
+async function readStatementFiles(fileList) {
+  const allowed = /\.(pdf|png|jpe?g|webp)$/i;
+  const files = [];
+  for (const f of fileList) {
+    if (allowed.test(f.name) || /^image\/(png|jpeg|webp)$/.test(f.type) || f.type === 'application/pdf') files.push(f);
+  }
+  if (!files.length) { say($('t_msg'), 'Chỉ nhận tệp PDF hoặc ảnh PNG / JPEG / WebP', true); return; }
+  for (const f of files) {
+    if (stmtPages.reduce((n, p) => n + (p.size || 0), 0) + f.size > 20 * 1024 * 1024) {
+      say($('t_msg'), 'Tổng đề bài vượt 20 MB', true); return;
+    }
+    const data_base64 = await fileToBase64(f);
+    const ctype = f.type === 'application/pdf' ? 'application/pdf'
+      : (f.type || (/\.png$/i.test(f.name) ? 'image/png' : /\.webp$/i.test(f.name) ? 'image/webp' : 'image/jpeg'));
+    stmtPages.push({ content_type: ctype, name: f.name, size: f.size, data_base64, url: URL.createObjectURL(f) });
+  }
+  refreshStmtPreview(editingTask ? tasks.find(t => t.id === editingTask) : null);
+}
+
+function refreshStmtPreview(task) {
+  const box = $('t_stmt_preview');
+  if (!stmtPages.length) {
+    if (task && (task.has_pdf || task.statement_pages > 0)) {
+      const label = task.statement_type === 'application/pdf' ? 'PDF' : (task.statement_pages + ' ảnh');
+      box.innerHTML = '<span class="muted">Đề hiện tại: ' + esc(label) + ' (chọn tệp mới để thay thế)</span>';
+    } else box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = stmtPages.map((p, i) => {
+    const inner = p.content_type === 'application/pdf'
+      ? '<object data="' + p.url + '" type="application/pdf">PDF</object>'
+      : '<img src="' + p.url + '" alt="trang ' + (i + 1) + '">';
+    return '<div class="thumb">' + inner +
+      '<span class="page-no">Trang ' + (i + 1) + '</span>' +
+      '<button class="del-thumb" data-i="' + i + '" title="Xóa trang này">x</button></div>';
+  }).join('');
+  box.querySelectorAll('.del-thumb').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    URL.revokeObjectURL(stmtPages[i].url);
+    stmtPages.splice(i, 1);
+    refreshStmtPreview(editingTask ? tasks.find(t => t.id === editingTask) : null);
+  });
+}
+
+async function uploadStatementPages(taskId) {
+  const payload = { pages: stmtPages.map(p => ({ content_type: p.content_type, data_base64: p.data_base64 })) };
+  const r = await fetch('/api/admin/tasks/' + taskId + '/statement', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!r.ok) throw new Error((await r.json()).error || 'lưu đề bài thất bại');
+  stmtPages = [];
+}
+
+$('t_stmt_file').onchange = (ev) => readStatementFiles(ev.target.files);
+$('t_stmt').closest('.card').addEventListener('paste', (ev) => {
+  const items = ev.clipboardData && ev.clipboardData.items;
+  if (!items) return;
+  const files = [];
+  for (const it of items) {
+    if (it.kind === 'file') { const f = it.getAsFile(); if (f) files.push(f); }
+  }
+  if (files.length) { ev.preventDefault(); readStatementFiles(files); }
+});
+$('t_stmt_clear').onclick = async () => {
+  if (!editingTask) { stmtPages = []; refreshStmtPreview(null); return; }
+  if (!confirm('Xóa đề đính kèm của bài này?')) return;
+  try {
+    await api('/api/admin/tasks/' + editingTask + '/statement', { method: 'DELETE' });
+    stmtPages = []; refreshStmtPreview(null); loadTasks();
+    say($('t_msg'), 'Đã xóa đề đính kèm');
+  } catch (e) { say($('t_msg'), e.message, true); }
+};
+
+// ---------------------------------------------------------------------------
+// Quan ly test: tai zip / nhieu tep, xem truoc, them / xoa le
+// ---------------------------------------------------------------------------
+function currentTaskId() {
+  const v = $('tc_task').value;
+  return v ? +v : null;
+}
+
+async function loadTestcaseTab() {
+  if (!tasks.length) await loadTasks().catch(() => {});
+  await loadTestcases();
+}
+
+async function loadTestcases() {
+  const id = currentTaskId();
+  const tb = document.querySelector('#tcTable tbody');
+  if (!id) { tb.innerHTML = '<tr><td colspan="6" class="muted">Chưa có bài nào.</td></tr>'; return; }
+  const rows = await api('/api/admin/tasks/' + id + '/testcases');
+  tb.innerHTML = rows.map(t =>
+    '<tr><td>' + t.idx + '</td><td>' + esc(t.group_name) + '</td><td>' + t.weight + '</td>' +
+    '<td>' + fmtBytes(t.input_size) + '</td><td>' + fmtBytes(t.output_size) + '</td>' +
+    '<td><button class="secondary" data-a="view" data-id="' + t.id + '">Xem</button> ' +
+    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>'
+  ).join('') || '<tr><td colspan="6" class="muted">Bài này chưa có test.</td></tr>';
+  tb.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const tid = +b.dataset.id;
+    if (b.dataset.a === 'del') deleteTestcase(tid);
+    else previewTestcase(tid);
+  });
+}
+
+async function previewTestcase(tcId) {
+  const box = $('tc_preview');
+  box.classList.remove('hidden');
+  box.innerHTML = '<b>Đang tải...</b>';
+  try {
+    const [inp, out] = await Promise.all([
+      fetch('/api/admin/testcases/' + tcId + '/data?kind=input', { credentials: 'same-origin' }).then(r => r.text()),
+      fetch('/api/admin/testcases/' + tcId + '/data?kind=output', { credentials: 'same-origin' }).then(r => r.text())
+    ]);
+    box.innerHTML = '<b>Input</b><pre>' + esc(inp) + '</pre><b>Output</b><pre>' + esc(out) + '</pre>';
+  } catch (e) { box.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+
+async function deleteTestcase(tcId) {
+  if (!confirm('Xóa test #' + tcId + '?')) return;
+  try {
+    await api('/api/admin/testcases/' + tcId, { method: 'DELETE' });
+    loadTestcases();
+  } catch (e) { say($('tc_msg'), e.message, true); }
+}
+
+$('tc_reload').onclick = loadTestcases;
+$('tc_task').onchange = loadTestcases;
+
+$('tc_zip_up').onclick = async () => {
+  const f = $('tc_zip').files[0];
+  const id = currentTaskId();
+  if (!id) { say($('tc_msg'), 'Hãy chọn bài trước', true); return; }
+  if (!f) { say($('tc_msg'), 'Hãy chọn tệp .zip', true); return; }
+  say($('tc_msg'), 'Đang giải nén và ghép cặp...');
+  try {
+    const r = await api('/api/admin/tasks/' + id + '/testcases/upload', { json: { zip_base64: await fileToBase64(f) } });
+    say($('tc_msg'), 'Đã nạp ' + r.imported + ' cặp test' + (r.skipped ? ', bỏ qua ' + r.skipped + ' tệp không ghép được' : ''));
+    $('tc_zip').value = '';
+    loadTestcases();
+  } catch (e) { say($('tc_msg'), e.message, true); }
+};
+
+$('tc_files_up').onclick = async () => {
+  const id = currentTaskId();
+  const files = $('tc_files').files;
+  if (!id) { say($('tc_msg'), 'Hãy chọn bài trước', true); return; }
+  if (!files.length) { say($('tc_msg'), 'Hãy chọn các tệp .inp / .out', true); return; }
+  say($('tc_msg'), 'Đang ghép cặp theo tên tệp...');
+  try {
+    const list = [];
+    for (const f of files) list.push({ name: f.name, data_base64: await fileToBase64(f) });
+    const r = await api('/api/admin/tasks/' + id + '/testcases/upload', { json: { files: list } });
+    say($('tc_msg'), 'Đã nạp ' + r.imported + ' cặp test' + (r.skipped ? ', bỏ qua ' + r.skipped + ' tệp không ghép được' : ''));
+    $('tc_files').value = '';
+    loadTestcases();
+  } catch (e) { say($('tc_msg'), e.message, true); }
+};
+
+$('tc_add').onclick = async () => {
+  const id = currentTaskId();
+  if (!id) { say($('tc_msg'), 'Hãy chọn bài trước', true); return; }
+  try {
+    const r = await api('/api/admin/tasks/' + id + '/testcases/manual', { json: {
+      group: $('tc_group').value, input: $('tc_in').value, output: $('tc_out').value } });
+    say($('tc_msg'), 'Đã thêm test #' + r.idx);
+    $('tc_in').value = ''; $('tc_out').value = '';
+    loadTestcases();
+  } catch (e) { say($('tc_msg'), e.message, true); }
+};
+
+// Dong bo 2 chieu sample_input / sample_output giua tab Bai thi va tab Tu sinh test.
+function fillGenSampleFromTask(taskId) {
+  const t = tasks.find(x => x.id === +taskId);
+  if (!t) return;
+  $('g_sin').value = t.sample_input || '';
+  $('g_sout').value = t.sample_output || '';
+  if (gCodeEditor) gCodeEditor.renderLines();
+}
+$('g_task').onchange = () => fillGenSampleFromTask($('g_task').value);
+
+let gCodeEditor = null, gSinEditor = null, gSoutEditor = null;
+
+async function runTestgen() {
   const msg = $('g_msg'), out = $('g_result');
+  const num = +$('g_num').value;
+  if (!(num >= 1)) { say(msg, 'Số test phải từ 1 trở lên', true); return; }
   out.innerHTML = ''; say(msg, 'Đang biên dịch, sinh test và chạy code chuẩn...');
   $('g_go').disabled = true;
   try {
+    const taskId = $('g_task').value;
+    // Luu sample vao truoc khi sinh de dong bo voi tab Bai thi.
+    await api('/api/admin/tasks', { json: {
+      id: +taskId, sample_input: $('g_sin').value, sample_output: $('g_sout').value } });
     const minv = $('g_min').value;
-    const r = await api('/api/admin/tasks/' + $('g_task').value + '/testgen', { json: {
+    const r = await api('/api/admin/tasks/' + taskId + '/testgen', { json: {
       code_chuan: $('g_code').value, language: $('g_lang').value, sample_inp: $('g_sin').value, sample_out: $('g_sout').value,
       max_n: +$('g_n').value, max_val: +$('g_v').value, min_val: minv === '' ? null : +minv,
-      num_tests: +$('g_num').value, structure_hint: $('g_hint').value } });
+      num_tests: num, structure_hint: $('g_hint').value } });
     say(msg, 'Hoàn tất: cấu trúc "' + r.shape + '", ' + r.tests.length + ' test đã lưu vào cơ sở dữ liệu.');
     out.innerHTML = (r.warnings.length ? '<div class="banner">' + r.warnings.map(esc).join('<br>') + '</div>' : '') +
       '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Mô tả</th><th>Input</th><th>Output</th></tr></thead><tbody>' +
       r.tests.map(t => '<tr><td>' + t.idx + '</td><td>' + esc(t.group) + '</td><td>' + esc(t.label) + '</td><td>' + fmtBytes(t.input_bytes) + '</td><td>' + fmtBytes(t.output_bytes) + '</td></tr>').join('') + '</tbody></table>';
-    loadTasks();
+    await loadTasks();
+    fillGenSampleFromTask(taskId);
   } catch (e) { say(msg, 'Lỗi', true); out.innerHTML = '<pre class="log">' + esc(e.message) + '</pre>'; }
   $('g_go').disabled = false;
-};
+}
+$('g_go').onclick = runTestgen;
+
+// Trinh soan ma nguon + keo-tha tep cho tab Tu sinh test.
+gCodeEditor = new CodeEditor($('g_code'), runTestgen);
+gSinEditor = new CodeEditor($('g_sin'), runTestgen);
+gSoutEditor = new CodeEditor($('g_sout'), runTestgen);
+attachDropzone($('g_code'), $('g_code_hint'), /\.(cpp|cc|cxx|c|py|txt)$/i, async (files) => {
+  $('g_code').value = await files[0].text();
+  gCodeEditor.renderLines();
+  if (/\.py$/i.test(files[0].name)) $('g_lang').value = 'python';
+  else if (/\.(cpp|cc|cxx|c)$/i.test(files[0].name)) $('g_lang').value = 'cpp';
+});
+attachDropzone($('g_sin'), $('g_sin_hint'), /\.(inp|txt)$/i, async (files) => {
+  $('g_sin').value = await files[0].text();
+  gSinEditor.renderLines();
+});
+attachDropzone($('g_sout'), $('g_sout_hint'), /\.(out|txt)$/i, async (files) => {
+  $('g_sout').value = await files[0].text();
+  gSoutEditor.renderLines();
+});
 
 function accountsTable(list) {
   return '<table class="compact"><thead><tr><th>SBD</th><th>Mật khẩu</th></tr></thead><tbody>' +

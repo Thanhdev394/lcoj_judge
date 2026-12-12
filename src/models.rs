@@ -6,11 +6,15 @@ use sqlx::FromRow;
 // Luu y: thoi gian trong SQLite la so nguyen epoch giay, doc truc tiep khong
 // can UNIX_TIMESTAMP; cac cot TEXT doc truc tiep khong can CAST(... AS CHAR).
 pub const CONTEST_COLS: &str =
-    "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, logo_url";
+    "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, logo_url, enable_webcam";
 
 pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
      (statement_pdf IS NOT NULL) AS has_pdf, time_limit_ms, memory_limit_kb, max_score, \
-     io_mode, input_file, output_file, checker, float_eps, position, reference_lang";
+     io_mode, input_file, output_file, checker, float_eps, position, reference_lang, \
+     input_spec, output_spec, note_text, sample_input, sample_output, \
+     (SELECT COUNT(*) FROM task_statement_pages p WHERE p.task_id = tasks.id) AS statement_pages, \
+     COALESCE((SELECT p.content_type FROM task_statement_pages p WHERE p.task_id = tasks.id \
+       AND p.page_no = 0 LIMIT 1), '') AS statement_type";
 
 pub const USER_COLS: &str = "id, username, full_name, class_name, role";
 
@@ -25,6 +29,8 @@ pub struct Contest {
     pub end_ts: Option<i64>,
     pub admit_k: i64,
     pub logo_url: String,
+    /// 1 = ky thi bat webcam giam sat tren cong thi sinh, 0 = tat (mac dinh).
+    pub enable_webcam: i64,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -45,6 +51,20 @@ pub struct Task {
     pub float_eps: f64,
     pub position: i64,
     pub reference_lang: String,
+    /// Mo ta du lieu vao hien thi tren cong thi sinh (Dinh dang: DMOJ/VNOJ).
+    pub input_spec: Option<String>,
+    /// Mo ta du lieu ra hien thi tren cong thi sinh.
+    pub output_spec: Option<String>,
+    /// Ghi chu (Note) hien thi cuoi de.
+    pub note_text: Option<String>,
+    /// Sample Input luu trong DB de dong bo voi tab Tu sinh test.
+    pub sample_input: Option<String>,
+    /// Sample Output luu trong DB de dong bo voi tab Tu sinh test.
+    pub sample_output: Option<String>,
+    /// So trang de bai dinh kem trong task_statement_pages (0 = chua co).
+    pub statement_pages: i64,
+    /// Content type cua trang dau: 'application/pdf', 'image/png', ... ('' = khong co).
+    pub statement_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

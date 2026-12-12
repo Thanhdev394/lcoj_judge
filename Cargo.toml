@@ -2,7 +2,7 @@
 name = "lcoj-judge"
 version = "0.1.0"
 edition = "2021"
-description = "LCOJ-Judge: single-binary Online Judge (Axum + MariaDB/MySQL)"
+description = "LCOJ-Judge: single-binary Online Judge (Axum + SQLite nhung, zero-installation)"
 license = "MIT"
 
 [[bin]]

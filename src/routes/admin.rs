@@ -1,7 +1,7 @@
 //! Quan tri giao vien: Auto Test-Gen, nap Excel, phieu PDF, CSV Top K, export Themis.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -56,6 +56,8 @@ pub struct SaveContest {
     pub end_ts: Option<i64>,
     pub admit_k: Option<i64>,
     pub logo_url: Option<String>,
+    /// 1 = bat webcam giam sat tren cong thi sinh, 0/None = tat (mac dinh).
+    pub enable_webcam: Option<i64>,
 }
 
 pub async fn save_contest(
@@ -69,16 +71,19 @@ pub async fn save_contest(
     }
     let k = req.admit_k.unwrap_or(0).max(0);
     let logo = req.logo_url.unwrap_or_default();
+    let webcam = req.enable_webcam.unwrap_or(0).clamp(0, 1);
     let id = match req.id {
         Some(id) => {
             sqlx::query(
-                "UPDATE contests SET name=?, start_time=?, end_time=?, admit_k=?, logo_url=? WHERE id=?",
+                "UPDATE contests SET name=?, start_time=?, end_time=?, admit_k=?, logo_url=?, \
+                 enable_webcam=? WHERE id=?",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
             .bind(req.end_ts)
             .bind(k)
             .bind(&logo)
+            .bind(webcam)
             .bind(id)
             .execute(&state.pool)
             .await?;
@@ -86,14 +91,15 @@ pub async fn save_contest(
         }
         None => {
             let r = sqlx::query(
-                "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url) \
-                 VALUES (?,?,?,?,?)",
+                "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url, enable_webcam) \
+                 VALUES (?,?,?,?,?,?)",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
             .bind(req.end_ts)
             .bind(k)
             .bind(&logo)
+            .bind(webcam)
             .execute(&state.pool)
             .await?;
             r.last_insert_rowid() as i64
@@ -158,6 +164,11 @@ pub struct SaveTask {
     pub checker: Option<String>,
     pub float_eps: Option<f64>,
     pub position: Option<i64>,
+    pub input_spec: Option<String>,
+    pub output_spec: Option<String>,
+    pub note_text: Option<String>,
+    pub sample_input: Option<String>,
+    pub sample_output: Option<String>,
 }
 
 fn valid_code(code: &str) -> bool {
@@ -189,7 +200,9 @@ pub async fn save_task(
              time_limit_ms=COALESCE(?,time_limit_ms), memory_limit_kb=COALESCE(?,memory_limit_kb), \
              max_score=COALESCE(?,max_score), io_mode=COALESCE(?,io_mode), input_file=COALESCE(?,input_file), \
              output_file=COALESCE(?,output_file), checker=COALESCE(?,checker), float_eps=COALESCE(?,float_eps), \
-             position=COALESCE(?,position) WHERE id=?",
+             position=COALESCE(?,position), input_spec=COALESCE(?,input_spec), output_spec=COALESCE(?,output_spec), \
+             note_text=COALESCE(?,note_text), sample_input=COALESCE(?,sample_input), \
+             sample_output=COALESCE(?,sample_output) WHERE id=?",
         )
         .bind(&req.title)
         .bind(&req.statement_text)
@@ -202,6 +215,11 @@ pub async fn save_task(
         .bind(&req.checker)
         .bind(req.float_eps)
         .bind(req.position)
+        .bind(&req.input_spec)
+        .bind(&req.output_spec)
+        .bind(&req.note_text)
+        .bind(&req.sample_input)
+        .bind(&req.sample_output)
         .bind(id)
         .execute(&state.pool)
         .await?;
@@ -216,7 +234,8 @@ pub async fn save_task(
     let output_file = req.output_file.clone().filter(|s| !s.trim().is_empty()).unwrap_or(format!("{code}.OUT"));
     let res = sqlx::query(
         "INSERT INTO tasks (contest_id, code, title, statement_text, time_limit_ms, memory_limit_kb, max_score, \
-         io_mode, input_file, output_file, checker, float_eps, position) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         io_mode, input_file, output_file, checker, float_eps, position, input_spec, output_spec, note_text, \
+         sample_input, sample_output) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(contest.id)
     .bind(&code)
@@ -231,6 +250,11 @@ pub async fn save_task(
     .bind(req.checker.clone().unwrap_or_else(|| "token".into()))
     .bind(req.float_eps.unwrap_or(1e-6))
     .bind(req.position.unwrap_or(0))
+    .bind(&req.input_spec)
+    .bind(&req.output_spec)
+    .bind(&req.note_text)
+    .bind(&req.sample_input)
+    .bind(&req.sample_output)
     .execute(&state.pool)
     .await
     .map_err(|e| {
@@ -249,6 +273,64 @@ pub async fn delete_task(State(state): State<Shared>, headers: HeaderMap, Path(i
     Ok(Json(json!({ "ok": true })))
 }
 
+// ---------------------------------------------------------------------------
+// De bai dinh kem: PDF hoac nhieu anh (toi da 20 MB)
+// ---------------------------------------------------------------------------
+
+const MAX_STATEMENT_BYTES: usize = 20 * 1024 * 1024;
+const MAX_STATEMENT_PAGES: usize = 50;
+const ALLOWED_STATEMENT_TYPES: &[&str] = &["application/pdf", "image/png", "image/jpeg", "image/webp"];
+
+/// Giai ma Base64 (RFC 4648, bo qua dau '=' va khoang trang).
+fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4 + 3);
+    let mut acc: u32 = 0;
+    let mut bits = 0u32;
+    for ch in input.chars() {
+        let v = match ch {
+            'A'..='Z' => ch as u32 - 'A' as u32,
+            'a'..='z' => ch as u32 - 'a' as u32 + 26,
+            '0'..='9' => ch as u32 - '0' as u32 + 52,
+            '+' => 62,
+            '/' => 63,
+            '=' | ' ' | '\n' | '\r' | '\t' => continue,
+            _ => return Err(format!("ky tu base64 khong hop le: '{ch}'")),
+        };
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((acc >> bits) & 0xFF) as u8);
+        }
+        acc &= (1u32 << bits) - 1;
+    }
+    Ok(out)
+}
+
+/// Kiem tra magic so cua tung dinh dang de bao loi som.
+fn looks_like(content_type: &str, data: &[u8]) -> bool {
+    match content_type {
+        "application/pdf" => data.starts_with(b"%PDF"),
+        "image/png" => data.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "image/jpeg" => data.len() > 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF,
+        "image/webp" => data.len() > 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct StatementPageIn {
+    pub content_type: String,
+    pub data_base64: String,
+}
+
+#[derive(Deserialize)]
+pub struct StatementUploadReq {
+    pub pages: Vec<StatementPageIn>,
+}
+
+/// Nop de bai: JSON {pages:[{content_type, data_base64}]} (nhieu anh hoac PDF),
+/// hoac body thô bat dau bang % backward-compatible %PDF (truoc day).
 pub async fn upload_statement(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -256,15 +338,89 @@ pub async fn upload_statement(
     body: Bytes,
 ) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
-    if !body.starts_with(b"%PDF") {
-        return Err(ApiError::bad("file is not a PDF"));
-    }
-    sqlx::query("UPDATE tasks SET statement_pdf=? WHERE id=?")
-        .bind(body.to_vec())
+    let pages: Vec<(String, Vec<u8>)> = if body.starts_with(b"%PDF") {
+        vec![("application/pdf".to_string(), body.to_vec())]
+    } else {
+        let req: StatementUploadReq = serde_json::from_slice(&body)
+            .map_err(|e| ApiError::bad(format!("invalid statement JSON: {e}")))?;
+        if req.pages.is_empty() {
+            return Err(ApiError::bad("pages is empty"));
+        }
+        if req.pages.len() > MAX_STATEMENT_PAGES {
+            return Err(ApiError::bad(format!("at most {MAX_STATEMENT_PAGES} pages")));
+        }
+        let mut out = Vec::with_capacity(req.pages.len());
+        let mut total = 0usize;
+        for p in req.pages {
+            if !ALLOWED_STATEMENT_TYPES.contains(&p.content_type.as_str()) {
+                return Err(ApiError::bad(
+                    "content_type must be application/pdf, image/png, image/jpeg or image/webp",
+                ));
+            }
+            let data = b64_decode(&p.data_base64).map_err(ApiError::bad)?;
+            if data.is_empty() {
+                return Err(ApiError::bad("page data is empty"));
+            }
+            total += data.len();
+            if total > MAX_STATEMENT_BYTES {
+                return Err(ApiError::bad("statement larger than 20 MB"));
+            }
+            if !looks_like(&p.content_type, &data) {
+                return Err(ApiError::bad(format!("data does not match {}", p.content_type)));
+            }
+            out.push((p.content_type, data));
+        }
+        out
+    };
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("DELETE FROM task_statement_pages WHERE task_id=?")
         .bind(id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
-    Ok(Json(json!({ "ok": true, "bytes": body.len() })))
+    for (page_no, (content_type, data)) in pages.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO task_statement_pages (task_id, page_no, content_type, data) VALUES (?,?,?,?)",
+        )
+        .bind(id)
+        .bind(page_no as i64)
+        .bind(content_type)
+        .bind(data)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Giu cot cu statement_pdf dong thoi de DB Browser for SQLite va cac endpoint cu van doc duoc.
+    let legacy_pdf: Option<Vec<u8>> = if pages[0].0 == "application/pdf" {
+        Some(pages[0].1.clone())
+    } else {
+        None
+    };
+    sqlx::query("UPDATE tasks SET statement_pdf=? WHERE id=?")
+        .bind(legacy_pdf)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true, "pages": pages.len(), "bytes": pages.iter().map(|p| p.1.len()).sum::<usize>() })))
+}
+
+/// Xoa toan bo de bai dinh kem cua bai.
+pub async fn delete_statement(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("DELETE FROM task_statement_pages WHERE task_id=?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE tasks SET statement_pdf=NULL WHERE id=?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn list_testcases(
@@ -282,6 +438,265 @@ pub async fn list_testcases(
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(rows))
+}
+
+// ---------------------------------------------------------------------------
+// Tai len bo test co san (zip hoac nhieu tep) + quan ly test le
+// ---------------------------------------------------------------------------
+
+const MAX_TEST_FILE_BYTES: usize = 20 * 1024 * 1024;
+
+/// Doc toan bo tệp .zip thanh danh sach (ten trong zip, noi dung).
+fn read_zip_entries(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("zip khong hop le: {e}"))?;
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| format!("doc zip: {e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        if entry.size() as usize > MAX_TEST_FILE_BYTES {
+            continue;
+        }
+        let name = entry.name().to_string();
+        let mut buf = Vec::new();
+        entry.read_to_end(&mut buf).map_err(|e| format!("doc zip {name}: {e}"))?;
+        out.push((name, buf));
+    }
+    Ok(out)
+}
+
+/// Ghep cac tep .inp/.out thanh cap theo khoa (khong phan biet hoa thuong).
+/// - Cau truc phang DMOJ: `01.inp` + `01.out` -> khoa `01`.
+/// - Cau truc Themis: `.../Test01/SUM.INP` + `.../Test01/SUM.OUT` -> khoa lay so
+///   trong thu muc `Test01` (vi cac file trong moi thu muc deu cung ten bai).
+/// - Thu muc khac (`bai/01.inp`) -> khoa la tien to ten tep.
+/// Tra ve (cap da ghep sap xep theo so neu duoc, so tep bi bo qua vi thieu cap).
+fn pair_test_files(files: Vec<(String, Vec<u8>)>) -> (Vec<(String, Vec<u8>, Vec<u8>)>, usize) {
+    use std::collections::HashMap;
+    let mut inputs: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut outputs: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut skipped = 0usize;
+    for (name, data) in files {
+        let norm = name.replace('\\', "/");
+        let (dir_part, fname) = match norm.rsplit_once('/') {
+            Some((d, f)) => (d, f.to_string()),
+            None => ("", norm.clone()),
+        };
+        let Some((stem, ext)) = fname.rsplit_once('.') else {
+            skipped += 1;
+            continue;
+        };
+        let stem = stem.to_lowercase();
+        if stem.is_empty() {
+            skipped += 1;
+            continue;
+        }
+        // Thu muc dang Test01 / TEST12 thi dung so trong thu muc lam khoa.
+        let dir_name = dir_part.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+        let key = if dir_name.starts_with("test") {
+            let rest = &dir_name[4..];
+            if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                rest.to_string()
+            } else {
+                stem.clone()
+            }
+        } else {
+            stem.clone()
+        };
+        match ext.to_ascii_lowercase().as_str() {
+            "inp" => {
+                inputs.insert(key, data);
+            }
+            "out" => {
+                outputs.insert(key, data);
+            }
+            _ => {} // tep khac (README, ...) thi bo qua khong dem loi
+        }
+    }
+    let mut keys: Vec<String> = inputs
+        .keys()
+        .filter(|k| outputs.contains_key(*k))
+        .cloned()
+        .collect();
+    keys.sort_by(|a, b| match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(x), Ok(y)) => x.cmp(&y),
+        _ => a.cmp(b),
+    });
+    let matched = keys.len();
+    let unpaired = (inputs.len() - matched) + (outputs.len() - matched);
+    let pairs = keys
+        .into_iter()
+        .map(|k| {
+            let input = inputs.remove(&k).unwrap_or_default();
+            let output = outputs.remove(&k).unwrap_or_default();
+            (k, input, output)
+        })
+        .collect();
+    (pairs, skipped + unpaired)
+}
+
+#[derive(Deserialize)]
+pub struct TestUploadFile {
+    pub name: String,
+    pub data_base64: String,
+}
+
+#[derive(Deserialize)]
+pub struct TestUploadReq {
+    pub zip_base64: Option<String>,
+    pub files: Option<Vec<TestUploadFile>>,
+}
+
+/// Tai len bo test: gui {zip_base64} hoac {files:[{name, data_base64}]}.
+/// Cat cap theo tien to ten tep va append vao testcases (khong xoa test cu).
+pub async fn upload_testcases(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<TestUploadReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Some(z) = req.zip_base64.filter(|s| !s.trim().is_empty()) {
+        let data = b64_decode(&z).map_err(ApiError::bad)?;
+        files.extend(read_zip_entries(&data).map_err(ApiError::bad)?);
+    }
+    if let Some(list) = req.files {
+        if files.is_empty() && list.is_empty() {
+            return Err(ApiError::bad("no files uploaded"));
+        }
+        let mut total = 0usize;
+        for f in list {
+            let data = b64_decode(&f.data_base64).map_err(ApiError::bad)?;
+            total += data.len();
+            if total > 64 * 1024 * 1024 {
+                return Err(ApiError::bad("uploaded files larger than 64 MB"));
+            }
+            files.push((f.name, data));
+        }
+    }
+    if files.is_empty() {
+        return Err(ApiError::bad("no files uploaded"));
+    }
+    let (pairs, skipped) = pair_test_files(files);
+    if pairs.is_empty() {
+        return Err(ApiError::bad("khong ghep duoc cap .inp/.o tu cac tep da tai len"));
+    }
+    let (max_idx, has_sample): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(MAX(idx), 0), COALESCE(SUM(CASE WHEN group_name='sample' THEN 1 ELSE 0), 0) \
+         FROM testcases WHERE task_id=?",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+    let mut tx = state.pool.begin().await?;
+    let mut imported = 0usize;
+    for (i, (_key, input, output)) in pairs.into_iter().enumerate() {
+        let group = if max_idx == 0 && i == 0 && has_sample == 0 { "sample" } else { "corner" };
+        sqlx::query(
+            "INSERT INTO testcases (task_id, idx, group_name, input_data, output_data, weight) VALUES (?,?,?,?,?,1)",
+        )
+        .bind(id)
+        .bind(max_idx + 1 + i as i64)
+        .bind(group)
+        .bind(input)
+        .bind(output)
+        .execute(&mut *tx)
+        .await?;
+        imported += 1;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "imported": imported, "skipped": skipped })))
+}
+
+#[derive(Deserialize)]
+pub struct ManualTestReq {
+    pub group: Option<String>,
+    pub input: String,
+    pub output: String,
+}
+
+/// Them mot cap test thu cong.
+pub async fn add_testcase(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<ManualTestReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let group = req.group.unwrap_or_else(|| "corner".into());
+    if !["sample", "corner", "overflow", "stress"].contains(&group.as_str()) {
+        return Err(ApiError::bad("group must be sample, corner, overflow or stress"));
+    }
+    if req.input.len() > MAX_TEST_FILE_BYTES || req.output.len() > MAX_TEST_FILE_BYTES {
+        return Err(ApiError::bad("test data larger than 20 MB"));
+    }
+    let (max_idx,): (i64,) =
+        sqlx::query_as("SELECT COALESCE(MAX(idx), 0) FROM testcases WHERE task_id=?")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
+    let res = sqlx::query(
+        "INSERT INTO testcases (task_id, idx, group_name, input_data, output_data, weight) VALUES (?,?,?,?,?,1)",
+    )
+    .bind(id)
+    .bind(max_idx + 1)
+    .bind(&group)
+    .bind(req.input.as_bytes())
+    .bind(req.output.as_bytes())
+    .execute(&state.pool)
+    .await?;
+    Ok(Json(json!({ "id": res.last_insert_rowid() as i64, "idx": max_idx + 1 })))
+}
+
+/// Xoa mot test.
+pub async fn delete_testcase(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(tc): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let r = sqlx::query("DELETE FROM testcases WHERE id=?")
+        .bind(tc)
+        .execute(&state.pool)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(ApiError::not_found("testcase not found"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Xem truoc noi dung input/output cua mot test (text/plain).
+pub async fn testcase_data(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(tc): Path<i64>,
+    Query(q): Query<TestcaseDataQuery>,
+) -> ApiResult<Response> {
+    require_admin(&state, &headers)?;
+    let column = match q.kind.as_deref().unwrap_or("input") {
+        "input" => "input_data",
+        "output" => "output_data",
+        other => return Err(ApiError::bad(format!("unknown kind '{other}'"))),
+    };
+    // column la hang so tuy chon trong danh sach an toan, khong phai du lieu nguoi dung.
+    let row = sqlx::query(&format!("SELECT {column} AS data FROM testcases WHERE id=?"))
+        .bind(tc)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some(row) = row else { return Err(ApiError::not_found("testcase not found")) };
+    let data: Vec<u8> = row.try_get("data")?;
+    Ok((
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        data,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct TestcaseDataQuery {
+    pub kind: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -759,4 +1174,88 @@ pub async fn rejudge_task(State(state): State<Shared>, headers: HeaderMap, Path(
         let _ = state.queue.send(*sid);
     }
     Ok(Json(json!({ "queued": ids.len() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_decodes_known_vectors() {
+        assert_eq!(b64_decode("TWFu").unwrap(), b"Man");
+        assert_eq!(b64_decode("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(b64_decode("aGVsbG8gd29ybGQ=").unwrap(), b"hello world");
+        // Bo qua dau '=' va khoang trang/dong moi.
+        assert_eq!(b64_decode("SGVs bG8=\n").unwrap(), b"Hello");
+        assert!(b64_decode("!!!khong hop le!!!").is_err());
+    }
+
+    #[test]
+    fn base64_roundtrip_random_bytes() {
+        // Byte 0..=255 xep thanh mang, ma hoa bang base64 thu cong roi giai ma lai.
+        let data: Vec<u8> = (0u8..=255).collect();
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut enc = String::new();
+        for chunk in data.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+            let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            enc.push(alphabet[(n >> 18) as usize & 63] as char);
+            enc.push(alphabet[(n >> 12) as usize & 63] as char);
+            enc.push(if chunk.len() > 1 { alphabet[(n >> 6) as usize & 63] as char } else { '=' });
+            enc.push(if chunk.len() > 2 { alphabet[n as usize & 63] as char } else { '=' });
+        }
+        assert_eq!(b64_decode(&enc).unwrap(), data);
+    }
+
+    #[test]
+    fn pairs_flat_dmoj_layout() {
+        let flat = vec![
+            ("02.inp".to_string(), b"3\n".to_vec()),
+            ("01.inp".to_string(), b"1\n".to_vec()),
+            ("01.out".to_string(), b"2\n".to_vec()),
+            ("02.out".to_string(), b"4\n".to_vec()),
+            ("README.md".to_string(), b"x".to_vec()),
+        ];
+        let (pairs, skipped) = pair_test_files(flat);
+        // Sap xep theo so: 01 truoc 02.
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].0, "01");
+        assert_eq!(pairs[0].1, b"1\n");
+        assert_eq!(pairs[0].2, b"2\n");
+        assert_eq!(pairs[1].0, "02");
+        assert_eq!(skipped, 0);
+    }
+
+    #[test]
+    fn pairs_themis_layout_by_folder() {
+        // Themis: moi thu muc TestXX chua TENBAI.INP + TENBAI.OUT cung ten.
+        let themis = vec![
+            ("Tasks/SUM/Test01/SUM.INP".to_string(), b"1\n".to_vec()),
+            ("Tasks/SUM/Test01/SUM.OUT".to_string(), b"2\n".to_vec()),
+            ("Tasks/SUM/Test02/SUM.INP".to_string(), b"3\n".to_vec()),
+            ("Tasks/SUM/Test02/SUM.OUT".to_string(), b"4\n".to_vec()),
+            ("Tasks/SUM/Test10/SUM.INP".to_string(), b"5\n".to_vec()),
+            ("Tasks/SUM/Test10/SUM.OUT".to_string(), b"6\n".to_vec()),
+        ];
+        let (pairs, skipped) = pair_test_files(themis);
+        assert_eq!(pairs.len(), 3, "3 cap Test01/Test02/Test10");
+        assert_eq!(pairs[0].0, "01");
+        assert_eq!(pairs[1].0, "02");
+        assert_eq!(pairs[2].0, "10", "sap xep so: 10 sau 02");
+        assert_eq!(pairs[2].1, b"5\n");
+        assert_eq!(skipped, 0);
+    }
+
+    #[test]
+    fn reports_unpaired_files() {
+        let missing = vec![
+            ("03.inp".to_string(), b"1\n".to_vec()),
+            ("04.out".to_string(), b"2\n".to_vec()),
+        ];
+        let (pairs, skipped) = pair_test_files(missing);
+        assert!(pairs.is_empty());
+        assert_eq!(skipped, 2, "thieu cap .inp/.out bi dem bo qua");
+    }
 }

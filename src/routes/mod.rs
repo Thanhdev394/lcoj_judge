@@ -91,6 +91,15 @@ async fn health(State(state): State<Shared>) -> impl IntoResponse {
     (code, Json(json!({ "ok": db_ok, "service": "lcoj-judge", "version": env!("CARGO_PKG_VERSION") })))
 }
 
+/// Thong tin phien ban build (tu build.rs): version goi, ma commit git, ngay build.
+async fn version() -> impl IntoResponse {
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "git_hash": env!("LCOJ_GIT_HASH"),
+        "build_date": env!("LCOJ_BUILD_DATE"),
+    }))
+}
+
 fn mime_for(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or("") {
         "html" => "text/html; charset=utf-8",
@@ -127,6 +136,7 @@ pub fn router(state: Shared) -> Router {
     let alert_limit = state.cfg.proctor.max_image_bytes + 4096;
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/version", get(version))
         // Xac thuc
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
@@ -151,11 +161,15 @@ pub fn router(state: Shared) -> Router {
         .route("/api/admin/contests", get(admin::list_contests).post(admin::save_contest))
         .route("/api/admin/tasks", get(admin::list_tasks).post(admin::save_task))
         .route("/api/admin/tasks/:id", delete(admin::delete_task))
-        .route("/api/admin/tasks/:id/statement", post(admin::upload_statement))
+        .route("/api/admin/tasks/:id/statement", post(admin::upload_statement).delete(admin::delete_statement))
         .route("/api/admin/tasks/:id/testcases", get(admin::list_testcases))
+        .route("/api/admin/tasks/:id/testcases/upload", post(admin::upload_testcases))
+        .route("/api/admin/tasks/:id/testcases/manual", post(admin::add_testcase))
         .route("/api/admin/tasks/:id/testgen", post(admin::testgen))
         .route("/api/admin/tasks/:id/export-themis", get(admin::export_themis))
         .route("/api/admin/tasks/:id/rejudge", post(admin::rejudge_task))
+        .route("/api/admin/testcases/:tc", delete(admin::delete_testcase))
+        .route("/api/admin/testcases/:tc/data", get(admin::testcase_data))
         .route("/api/admin/submissions", get(admin::list_submissions))
         .route("/api/admin/submissions/:id/rejudge", post(admin::rejudge))
         .route("/api/admin/users", get(admin::list_users))
