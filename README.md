@@ -1,33 +1,34 @@
 # LCOJ-Judge
 
-Online Judge dạng **một tệp thực thi duy nhất** (`lcoj-judge.exe`) viết bằng Rust, chạy trực tiếp trên Windows 10/11 và dùng
-**MariaDB / MySQL** (mở trực tiếp bằng **HeidiSQL**). Toàn bộ giao diện HTML/CSS/JS được nhúng vào tệp thực thi bằng `include_str!`,
-không cần cài thêm máy chủ web hay thư mục tài nguyên (mật khẩu gốc của thí sinh lưu ở cột `plain_ticket_pwd`, xem trực tiếp trên HeidiSQL).
+Online Judge dạng **một tệp thực thi duy nhất** (`lcoj-judge.exe`) viết bằng Rust, chạy trực tiếp trên Windows 10/11 với
+**SQLite nhúng ngay trong binary** — không cần cài đặt MariaDB/MySQL, không cần cấu hình thủ công (Zero-Installation).
+Toàn bộ giao diện HTML/CSS/JS được nhúng vào tệp thực thi bằng `include_str!`, không cần cài thêm máy chủ web hay thư mục tài nguyên
+(mật khẩu gốc của thí sinh lưu ở cột `plain_ticket_pwd`, xem trực tiếp bằng **DB Browser for SQLite** trên tệp `lcoj.db`).
 
 ## Vận hành 3 bước cho giáo viên
 
-### Bước 1. Chuẩn bị MariaDB và trình biên dịch
+### Bước 1. Chuẩn bị trình biên dịch
 
-1. Cài **MariaDB** (hoặc MySQL) trên máy chủ phòng thi, nhớ mật khẩu tài khoản `root`.
-2. Cài **g++** (MSYS2 / MinGW-w64, bản hỗ trợ C++17) và **Python 3** nếu cần chấm Python. Ghi lại đường dẫn hai tệp này.
-3. Mở **HeidiSQL**, tạo phiên mới với cùng thông tin đăng nhập để theo dõi dữ liệu. Không cần tạo cơ sở dữ liệu thủ công:
-   LCOJ-Judge tự chạy `CREATE DATABASE IF NOT EXISTS lcoj CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` và tự tạo toàn bộ bảng.
+1. Cài **g++** (MSYS2 / MinGW-w64, bản hỗ trợ C++17) và **Python 3** nếu cần chấm Python. Ghi lại đường dẫn hai tệp này.
+2. Không cần cài đặt cơ sở dữ liệu: LCOJ-Judge tự tạo tệp `lcoj.db` (SQLite, có bật WAL) ngay thư mục hiện hành khi khởi động
+   và tự tạo toàn bộ bảng, tài khoản admin cùng kỳ thi mặc định.
+3. (Tuỳ chọn) Muốn xem dữ liệu thì mở tệp `lcoj.db` bằng **DB Browser for SQLite**.
 
-### Bước 2. Cấu hình và chạy `lcoj-judge.exe`
+### Bước 2. Chạy `lcoj-judge.exe`
 
-1. Đặt `lcoj-judge.exe` vào một thư mục, sao chép `lcoj.toml.example` thành `lcoj.toml` cạnh tệp `.exe` và sửa:
+1. Đặt `lcoj-judge.exe` vào một thư mục. Nếu chưa có `lcoj.toml`, chương trình **tự tạo** `lcoj.toml` với cấu hình mặc định
+   (`db_url = "sqlite:lcoj.db?mode=rwc"`, `port = 8080`) ngay lần chạy đầu. Muốn đổi đường dẫn g++/Python thì sửa:
 
    ```toml
-   [database]
-   url = "mysql://root:MAT_KHAU@127.0.0.1:3306/lcoj"
-
    [tools]
    gpp = "C:/msys64/mingw64/bin/g++.exe"
    python = "C:/Python312/python.exe"
    ```
 
 2. Nhấp đúp `lcoj-judge.exe` (hoặc chạy trong `cmd`). Khi thấy dòng `dang chay tai http://0.0.0.0:8080` là xong;
-   server còn in danh sách `http://<IP LAN>:8080` (quét card mạng IPv4 nội bộ) để máy khác trong phòng thi truy cập.
+   trên Windows chương trình tự mở trình duyệt mặc định tới `http://127.0.0.1:8080` (đổi bằng cờ `--no-browser` khi chạy
+   `lcoj-judge.exe --no-browser`). Server còn in danh sách `http://<IP LAN>:8080` (quét card mạng IPv4 nội bộ)
+   để máy khác trong phòng thi truy cập.
 3. Tài khoản quản trị mặc định: **`admin` / `admin123`** (hãy đổi ngay ở trang giáo viên, thẻ "Thí sinh", mục "Đổi mật khẩu").
 4. Mở cổng 8080 trên tường lửa Windows để các máy thí sinh truy cập `http://<IP-máy-chủ>:8080`.
 
@@ -71,7 +72,7 @@ Mỗi bài có `io_mode`:
    - `corner` (khoảng 25%): `N = 1`, `N = 2`, toàn 0, toàn số âm, tăng dần, giảm dần, bằng nhau; cây/đồ thị thì đường thẳng và hình sao.
    - `overflow` (khoảng 25%): giá trị chạm biên `10^9` và `max_val` (tới `10^18`).
    - `stress` (khoảng 45%): kích thước kịch trần `max_n`.
-3. Chạy code chuẩn trên mọi test để thu output, lưu vào MariaDB (bảng `testcases`).
+3. Chạy code chuẩn trên mọi test để thu output, lưu vào SQLite (bảng `testcases`).
 
 Số test, `max_n`, `max_val`, `min_val` đều là tham số nhập từ trang quản trị, không có hằng số gán cứng sĩ số hay chỉ tiêu.
 
@@ -96,11 +97,13 @@ cargo build --release            # Windows (MSVC), cho ra target\release\lcoj-ju
 cargo build --release --target x86_64-pc-windows-gnu   # cross-build từ Linux (cần gcc-mingw-w64-x86-64)
 ```
 
-Quy trình CI `.github/workflows/ci-lcoj-e2e.yml` chạy kiểm thử toàn tuyến với MariaDB thật trên `ubuntu-24.04` và cross-build `.exe`.
+Quy trình CI `.github/workflows/ci-lcoj-e2e.yml` chạy kiểm thử toàn tuyến trên `ubuntu-24.04` với đúng cơ chế Zero-Config
+(server tự tạo `lcoj.toml` + `lcoj.db`, không cần dịch vụ cơ sở dữ liệu bên ngoài) và cross-build `.exe`.
 
 ## Giới hạn đã biết
 
 - Phiếu bàn PDF dùng phông Helvetica có sẵn của PDF nên họ tên được in **không dấu**.
 - Nạp Excel nhận biết dòng gộp ô theo đặc điểm (dòng chỉ có một ô có chữ), không đọc trực tiếp vùng gộp.
 - Trên Linux, giới hạn bộ nhớ dùng `RLIMIT_AS` (bộ nhớ ảo); `MLE` được nhận diện qua mức dùng đỉnh hoặc thông báo `bad_alloc`/`MemoryError`.
-- Dữ liệu test lớn cần `max_allowed_packet` của MariaDB đủ lớn (mặc định 16 MB là đủ cho từng test dưới vài MB).
+- SQLite bật `journal_mode = WAL` và `busy_timeout = 5000` để chịu tải nhiều thí sinh nộp bài cùng lúc; dữ liệu nằm gọn trong một
+  tệp `lcoj.db` (sao lưu bằng cách copy tệp, không cần công cụ riêng).

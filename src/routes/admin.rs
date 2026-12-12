@@ -11,7 +11,7 @@ use axum::Json;
 use rand::Rng;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{MySqlPool, Row};
+use sqlx::{Row, SqlitePool};
 use zip::write::SimpleFileOptions;
 
 use super::auth::{hash_password, new_salt, require_admin};
@@ -72,7 +72,7 @@ pub async fn save_contest(
     let id = match req.id {
         Some(id) => {
             sqlx::query(
-                "UPDATE contests SET name=?, start_time=FROM_UNIXTIME(?), end_time=FROM_UNIXTIME(?), admit_k=?, logo_url=? WHERE id=?",
+                "UPDATE contests SET name=?, start_time=?, end_time=?, admit_k=?, logo_url=? WHERE id=?",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -87,7 +87,7 @@ pub async fn save_contest(
         None => {
             let r = sqlx::query(
                 "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url) \
-                 VALUES (?, FROM_UNIXTIME(?), FROM_UNIXTIME(?), ?, ?)",
+                 VALUES (?,?,?,?,?)",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -96,7 +96,7 @@ pub async fn save_contest(
             .bind(&logo)
             .execute(&state.pool)
             .await?;
-            r.last_insert_id() as i64
+            r.last_insert_rowid() as i64
         }
     };
     Ok(Json(json!({ "id": id })))
@@ -240,7 +240,7 @@ pub async fn save_task(
             ApiError::from(e)
         }
     })?;
-    Ok(Json(json!({ "id": res.last_insert_id() as i64 })))
+    Ok(Json(json!({ "id": res.last_insert_rowid() as i64 })))
 }
 
 pub async fn delete_task(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
@@ -274,8 +274,8 @@ pub async fn list_testcases(
 ) -> ApiResult<Json<Vec<TestcaseMeta>>> {
     require_admin(&state, &headers)?;
     let rows = sqlx::query_as::<_, TestcaseMeta>(
-        "SELECT id, idx, CAST(group_name AS CHAR) AS group_name, weight, \
-         CAST(LENGTH(input_data) AS SIGNED) AS input_size, CAST(LENGTH(output_data) AS SIGNED) AS output_size \
+        "SELECT id, idx, group_name, weight, \
+         LENGTH(input_data) AS input_size, LENGTH(output_data) AS output_size \
          FROM testcases WHERE task_id=? ORDER BY idx",
     )
     .bind(id)
@@ -447,7 +447,7 @@ pub async fn export_themis(State(state): State<Shared>, headers: HeaderMap, Path
 // ---------------------------------------------------------------------------
 
 async fn insert_student(
-    pool: &MySqlPool,
+    pool: &SqlitePool,
     username: &str,
     full_name: &str,
     class_name: &str,
@@ -456,9 +456,9 @@ async fn insert_student(
     let salt = new_salt();
     let hash = hash_password(&salt, password);
     // Luu mat khau goc vao ca initial_password (cu) va plain_ticket_pwd (moi,
-    // giao vien mo HeidiSQL thay truc tiep) de khong lam gian doan cong cu cu.
+    // giao vien mo DB Browser for SQLite thay truc tiep) de khong lam gian doan cong cu cu.
     let r = sqlx::query(
-        "INSERT IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
+        "INSERT OR IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
          VALUES (?,?,?,'student',?,?,?,?)",
     )
     .bind(username)
@@ -583,9 +583,9 @@ pub async fn import_users(
 
 pub async fn list_users(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
-    // Doc mat khau goc tu cot plain_ticket_pwd (giao vien xem truc tiep tren HeidiSQL).
+    // Doc mat khau goc tu cot plain_ticket_pwd (giao vien xem truc tiep tren DB Browser for SQLite).
     let rows = sqlx::query(
-        "SELECT id, username, full_name, class_name, CAST(role AS CHAR) AS role, plain_ticket_pwd FROM users ORDER BY role, username",
+        "SELECT id, username, full_name, class_name, role, plain_ticket_pwd FROM users ORDER BY role, username",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -624,8 +624,8 @@ pub async fn set_password(
     let hash = hash_password(&salt, &req.password);
     let r = sqlx::query(
         "UPDATE users SET salt=?, password_hash=?, \
-         initial_password=IF(role='student', ?, ''), \
-         plain_ticket_pwd=IF(role='student', ?, '') WHERE username=?",
+         initial_password=CASE WHEN role='student' THEN ? ELSE '' END, \
+         plain_ticket_pwd=CASE WHEN role='student' THEN ? ELSE '' END WHERE username=?",
     )
     .bind(&salt)
     .bind(&hash)

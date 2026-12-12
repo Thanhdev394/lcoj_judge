@@ -7,7 +7,7 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::Json;
 use serde::Deserialize;
-use sqlx::MySqlPool;
+use sqlx::SqlitePool;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::contest::{now_ts, resolve_contest};
@@ -39,7 +39,7 @@ fn empty_cell() -> BoardCell {
 }
 
 /// Tinh bang diem: moi thi sinh x moi bai, xep hang theo tong diem, hoa theo thoi gian, danh dau Top K.
-pub async fn compute_board(pool: &MySqlPool, contest: Contest, k: i64) -> Result<Board, sqlx::Error> {
+pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Result<Board, sqlx::Error> {
     let tasks: Vec<(i64, String, String, f64)> =
         sqlx::query_as("SELECT id, code, title, max_score FROM tasks WHERE contest_id=? ORDER BY position, id")
             .bind(contest.id)

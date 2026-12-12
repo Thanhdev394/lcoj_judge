@@ -1,6 +1,7 @@
 //! LCOJ-Judge: Online Judge dong goi thanh mot tep thuc thi duy nhat.
 //!
-//! Khoi dong: doc cau hinh -> ket noi MariaDB/MySQL (tu tao DB + migration) -> worker cham bai -> Axum server.
+//! Khoi dong: doc/tu tao lcoj.toml -> mo SQLite nhung (tu tao lcoj.db + migration)
+//! -> worker cham bai -> Axum server (tu mo trinh du tren Windows, tat bang --no-browser).
 
 mod config;
 mod db;
@@ -14,7 +15,7 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
-use sqlx::MySqlPool;
+use sqlx::SqlitePool;
 use tokio::sync::{broadcast, mpsc};
 
 /// Quet cac card mang IPv4 noi bo: chi giu interface dang len, bo qua loopback,
@@ -112,8 +113,24 @@ fn print_lan_urls(port: u16) {
     }
 }
 
+/// Mo trinh duyet mac dinh cua Windows den trang web (chi chay tren Windows;
+/// loi mo trinh duyet duoc bo qua de khong anh huong toi server).
+fn open_default_browser(url: &str) {
+    #[cfg(windows)]
+    {
+        match std::process::Command::new("cmd").args(["/c", "start", "", url]).spawn() {
+            Ok(_) => println!("[server] da mo trinh duyet mac dinh: {url}"),
+            Err(e) => println!("[server] khong mo duoc trinh duyet ({e}), truy cap thu cong: {url}"),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+    }
+}
+
 pub struct AppState {
-    pub pool: MySqlPool,
+    pub pool: SqlitePool,
     pub cfg: config::Config,
     /// Kenh phat su kien trang thai bai nop toi WebSocket.
     pub events: broadcast::Sender<String>,
@@ -127,6 +144,8 @@ pub type Shared = Arc<AppState>;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     println!("LCOJ-Judge v{}", env!("CARGO_PKG_VERSION"));
+    // Zero-Config: dung `--no-browser` de tat viec tu mo trinh duyet khi khoi dong.
+    let no_browser = std::env::args().any(|a| a == "--no-browser");
     let cfg = config::load()?;
     let pool = db::connect(&cfg.database).await?;
     println!("[db] da ket noi co so du lieu");
@@ -149,6 +168,9 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("[server] dang chay tai http://{addr}  (thi sinh: /  bang diem: /ranking  giao vien: /admin  giam thi: /proctor)");
     print_lan_urls(addr.port());
+    if !no_browser {
+        open_default_browser(&format!("http://127.0.0.1:{}", addr.port()));
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }

@@ -373,7 +373,7 @@ pub async fn worker(state: Shared, mut rx: mpsc::UnboundedReceiver<i64>) {
             if let Err(e) = judge_submission(&st, id).await {
                 eprintln!("[judge] loi khi cham bai #{id}: {e:#}");
                 let _ = sqlx::query(
-                    "UPDATE submissions SET status='SE', compile_log=?, judged_at=NOW() WHERE id=?",
+                    "UPDATE submissions SET status='SE', compile_log=?, judged_at=strftime('%s','now') WHERE id=?",
                 )
                 .bind(format!("system error: {e:#}"))
                 .bind(id)
@@ -419,7 +419,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         .fetch_one(pool)
         .await?;
     let tests: Vec<(i64, i64, String, i64)> = sqlx::query_as(
-        "SELECT id, idx, CAST(group_name AS CHAR), weight FROM testcases WHERE task_id=? ORDER BY idx",
+        "SELECT id, idx, group_name, weight FROM testcases WHERE task_id=? ORDER BY idx",
     )
     .bind(task_id)
     .fetch_all(pool)
@@ -435,7 +435,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
     broadcast(state, id, user_id, task_id, "RUNNING", 0.0, 0, total);
 
     if tests.is_empty() {
-        sqlx::query("UPDATE submissions SET status='SE', compile_log='task has no testcases', judged_at=NOW() WHERE id=?")
+        sqlx::query("UPDATE submissions SET status='SE', compile_log='task has no testcases', judged_at=strftime('%s','now') WHERE id=?")
             .bind(id)
             .execute(pool)
             .await?;
@@ -447,7 +447,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
     let prog = match compile(cfg, lang, &source, work.path()).await {
         Ok(p) => p,
         Err(log) => {
-            sqlx::query("UPDATE submissions SET status='CE', score=0, compile_log=?, judged_at=NOW() WHERE id=?")
+            sqlx::query("UPDATE submissions SET status='CE', score=0, compile_log=?, judged_at=strftime('%s','now') WHERE id=?")
                 .bind(&log)
                 .bind(id)
                 .execute(pool)
@@ -540,7 +540,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         verdicts.iter().find(|v| v.as_str() != "AC").cloned().unwrap_or_else(|| "WA".to_string())
     };
     sqlx::query(
-        "UPDATE submissions SET status=?, score=?, progress_done=?, time_ms=?, memory_kb=?, io_used=?, judged_at=NOW() WHERE id=?",
+        "UPDATE submissions SET status=?, score=?, progress_done=?, time_ms=?, memory_kb=?, io_used=?, judged_at=strftime('%s','now') WHERE id=?",
     )
     .bind(&status)
     .bind(score)

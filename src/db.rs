@@ -1,30 +1,15 @@
-//! Ket noi MariaDB / MySQL, tu dong tao co so du lieu, chay migration va tao tai khoan admin.
+//! Ket noi SQLite nhung (tep lcoj.db ngay thu muc hien hanh), tu dong tao
+//! co so du lieu, chay migration va seed tai khoan admin / ky thi mac dinh.
 
-use anyhow::{anyhow, Context};
-use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
+use anyhow::Context;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Executor, SqlitePool};
+use std::str::FromStr;
 
 use crate::config::DatabaseConfig;
 use crate::routes::auth;
 
-const MIGRATION_001: &str = include_str!("../migrations/001_init_mariadb.sql");
-
-/// Tach "mysql://user:pass@host:port/dbname?x=y" thanh (url khong co db, ten db).
-fn split_url(url: &str) -> anyhow::Result<(String, String)> {
-    let scheme_end = url.find("://").ok_or_else(|| anyhow!("database.url phai bat dau bang mysql://"))? + 3;
-    let rest = &url[scheme_end..];
-    let slash = rest.find('/');
-    let (host_part, db_part) = match slash {
-        Some(i) => (&rest[..i], &rest[i + 1..]),
-        None => (rest, ""),
-    };
-    let db = db_part.split('?').next().unwrap_or("");
-    let db = if db.is_empty() { "lcoj" } else { db };
-    if !db.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(anyhow!("ten co so du lieu chi duoc chua chu, so va dau gach duoi: {db}"));
-    }
-    let base = format!("{}{}", &url[..scheme_end], host_part);
-    Ok((base, db.to_string()))
-}
+const MIGRATION_001: &str = include_str!("../migrations/001_init_sqlite.sql");
 
 fn split_statements(sql: &str) -> Vec<String> {
     let cleaned: String = sql
@@ -39,23 +24,33 @@ fn split_statements(sql: &str) -> Vec<String> {
         .collect()
 }
 
-pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<MySqlPool> {
-    let (base, db) = split_url(&cfg.url)?;
+/// Mo ket noi SQLite: tu tao tep `lcoj.db` neu chua co (mode=rwc), thiet lap
+/// WAL + busy_timeout de chiu tai nhieu thi sinh nop bai cung luc, chay migration
+/// va seed.
+pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<SqlitePool> {
+    let url = cfg.url.trim();
+    let options = match SqliteConnectOptions::from_str(url) {
+        Ok(o) => o,
+        Err(e) => {
+            println!("[db] database.db_url khong hop le ({e}), dung sqlite:lcoj.db?mode=rwc");
+            SqliteConnectOptions::from_str("sqlite:lcoj.db?mode=rwc").expect("sqlite url mac dinh hop le")
+        }
+    }
+    .create_if_missing(true);
 
-    let admin_pool = MySqlPoolOptions::new()
-        .max_connections(1)
-        .connect(&base)
+    let pool = SqlitePoolOptions::new()
+        .max_connections(16)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                // Cho toi da 5s khi co ket noi khac dang ghi (nhieu bai nop cung luc).
+                conn.execute(sqlx::query("PRAGMA busy_timeout = 5000")).await?;
+                conn.execute(sqlx::query("PRAGMA foreign_keys = ON")).await?;
+                Ok(())
+            })
+        })
+        .connect_with(options)
         .await
-        .with_context(|| "khong ket noi duoc MariaDB/MySQL, kiem tra database.url trong lcoj.toml")?;
-    sqlx::query(&format!(
-        "CREATE DATABASE IF NOT EXISTS `{db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-    ))
-    .execute(&admin_pool)
-    .await?;
-    admin_pool.close().await;
-
-    let full_url = format!("{base}/{db}");
-    let pool = MySqlPoolOptions::new().max_connections(16).connect(&full_url).await?;
+        .context("khong mo duoc tep SQLite, kiem tra database.db_url trong lcoj.toml")?;
 
     for stmt in split_statements(MIGRATION_001) {
         sqlx::query(&stmt)
@@ -64,35 +59,18 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<MySqlPool> {
             .with_context(|| format!("migration loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
 
-    // Co so du lieu tao truoc khi co cot plain_ticket_pwd van phai duoc nang cap:
-    // kiem tra information_schema truoc khi ALTER de hoat dong tren ca MariaDB
-    // (ADD COLUMN IF NOT EXISTS) va MySQL (khong ho tro IF NOT EXISTS).
-    let (has_plain,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM information_schema.COLUMNS \
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'plain_ticket_pwd'",
-    )
-    .fetch_one(&pool)
-    .await?;
-    if has_plain == 0 {
-        sqlx::query(
-            "ALTER TABLE users ADD COLUMN plain_ticket_pwd VARCHAR(64) NOT NULL DEFAULT '' AFTER initial_password",
-        )
-        .execute(&pool)
-        .await
-        .context("khong them duoc cot plain_ticket_pwd vao bang users")?;
-    }
-
+    println!("[db] su dung SQLite nhung: {url}");
     seed(&pool).await?;
     Ok(pool)
 }
 
-async fn seed(pool: &MySqlPool) -> anyhow::Result<()> {
+async fn seed(pool: &SqlitePool) -> anyhow::Result<()> {
     let (users,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users").fetch_one(pool).await?;
     if users == 0 {
         let salt = auth::new_salt();
         let hash = auth::hash_password(&salt, "admin123");
         sqlx::query(
-            "INSERT INTO users (username, full_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
+            "INSERT OR IGNORE INTO users (username, full_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
              VALUES ('admin', 'Administrator', 'admin', ?, ?, '', '')",
         )
         .bind(&salt)
@@ -115,20 +93,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn url_split() {
-        let (b, d) = split_url("mysql://root:pw@127.0.0.1:3306/lcoj?ssl=0").unwrap();
-        assert_eq!(b, "mysql://root:pw@127.0.0.1:3306");
-        assert_eq!(d, "lcoj");
-        let (b, d) = split_url("mysql://root@localhost").unwrap();
-        assert_eq!(b, "mysql://root@localhost");
-        assert_eq!(d, "lcoj");
-        assert!(split_url("mysql://x/a-b").is_err());
+    fn migration_statements() {
+        let s = split_statements(MIGRATION_001);
+        assert!(s.len() >= 10, "it nhat 8 bang + PRAGMA + index");
+        assert!(s.iter().all(|x| {
+            x.starts_with("CREATE TABLE")
+                || x.starts_with("CREATE INDEX")
+                || x.starts_with("PRAGMA")
+        }));
+        assert!(s.iter().any(|x| x.starts_with("PRAGMA journal_mode = WAL")));
     }
 
     #[test]
-    fn migration_statements() {
-        let s = split_statements(MIGRATION_001);
-        assert!(s.len() >= 8);
-        assert!(s.iter().all(|x| x.starts_with("CREATE TABLE")));
+    fn sqlite_url_default() {
+        let cfg = DatabaseConfig::default();
+        assert!(cfg.url.starts_with("sqlite:"), "url mac dinh phai la SQLite: {}", cfg.url);
     }
 }

@@ -1,6 +1,7 @@
-# CI toan tuyen: cargo check -> cargo test -> E2E qua HTTP API tren MariaDB 11.4
-# (Auto Test-Gen -> nap Excel -> xuat PDF -> nop bai stdio + freopen voi
-# io_mode=auto -> /api/ranking solved_first -> CSV Top K -> proctor alert),
+# CI toan tuyen: cargo check -> cargo test -> E2E qua HTTP API tren SQLite nhung
+# (Zero-Config: server tu tao lcoj.toml + lcoj.db, khong can dich vu DB ben ngoai):
+#   Auto Test-Gen -> nap Excel -> xuat PDF -> nop bai stdio va freopen voi
+#   io_mode=auto -> /api/ranking solved_first -> xuat CSV Top K -> proctor alert,
 # sau do cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu) va luu artifact.
 name: ci-lcoj-e2e
 
@@ -14,19 +15,6 @@ jobs:
   e2e:
     name: check, test, E2E, cross-compile Windows
     runs-on: ubuntu-24.04
-    services:
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: lcoj
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=12
 
     steps:
       - name: Checkout
@@ -46,42 +34,27 @@ jobs:
           sudo apt-get install -y --no-install-recommends g++ gcc-mingw-w64-x86-64
 
       - name: cargo check
-        run: cargo check --all-targets
+        run: |
+          set -o pipefail
+          if ! cargo check --all-targets 2>&1 | tee check.log; then
+            echo "::error::cargo check that bai | TAIL: $(tail -c 4500 check.log | tr '\n' '~')"
+            exit 1
+          fi
 
       - name: cargo test
-        run: cargo test
+        run: |
+          set -o pipefail
+          if ! cargo test 2>&1 | tee test.log; then
+            echo "::error::cargo test that bai | TAIL: $(tail -c 4500 test.log | tr '\n' '~')"
+            exit 1
+          fi
 
       - name: cargo build (server chay E2E)
         run: cargo build
 
-      - name: Viet lcoj.toml cho CI
+      - name: Khoi dong web server (Zero-Config, khong tao lcoj.toml truoc)
         run: |
-          cat > lcoj.toml <<'EOF'
-          [server]
-          bind = "0.0.0.0"
-          port = 8080
-
-          [database]
-          url = "mysql://root:root@127.0.0.1:3306/lcoj"
-
-          [tools]
-          gpp = "g++"
-          python = "python3"
-
-          [judge]
-          parallel = 2
-          compile_timeout_ms = 60000
-          work_dir = ""
-
-          [proctor]
-          max_image_bytes = 1048576
-          max_total_bytes = 524288000
-          offline_after_sec = 15
-          EOF
-
-      - name: Khoi dong web server
-        run: |
-          ./target/debug/lcoj-judge > server.log 2>&1 &
+          ./target/debug/lcoj-judge --no-browser > server.log 2>&1 &
           echo $! > server.pid
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:8080/api/health > /dev/null; then
@@ -94,12 +67,30 @@ jobs:
           cat server.log
           exit 1
 
+      - name: Kiem tra Zero-Config da tao lcoj.toml + lcoj.db
+        run: |
+          test -f lcoj.toml || { echo "::error::thieu lcoj.toml tu tao"; exit 1; }
+          test -f lcoj.db || { echo "::error::thieu tep SQLite lcoj.db"; exit 1; }
+          grep -q 'sqlite:lcoj.db' lcoj.toml || { echo "::error::db_url khong phai SQLite"; exit 1; }
+          echo "Zero-Config OK: lcoj.toml + lcoj.db da duoc tu tao"
+
       - name: E2E qua HTTP API (testgen, Excel, PDF, submit, ranking, CSV, proctor)
         run: bash scripts/e2e.sh
 
       - name: In log server
         if: always()
         run: cat server.log || true
+
+      - name: Upload check.log khi loi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: |
+            check.log
+            test.log
+            cross-build.log
+          if-no-files-found: ignore
 
       - name: Cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu)
         run: |
