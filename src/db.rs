@@ -56,7 +56,7 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<SqlitePool> {
         sqlx::query(&stmt)
             .execute(&pool)
             .await
-            .with_context(|| format!("migration loi o lenh: {}", stmt.lines().next().unwrap_or("")))?
+            .with_context(|| format!("migration loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
 
     println!("[db] su dung SQLite nhung: {url}");
