@@ -64,6 +64,24 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<MySqlPool> {
             .with_context(|| format!("migration loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
 
+    // Co so du lieu tao truoc khi co cot plain_ticket_pwd van phai duoc nang cap:
+    // kiem tra information_schema truoc khi ALTER de hoat dong tren ca MariaDB
+    // (ADD COLUMN IF NOT EXISTS) va MySQL (khong ho tro IF NOT EXISTS).
+    let (has_plain,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS \
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'plain_ticket_pwd'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    if has_plain == 0 {
+        sqlx::query(
+            "ALTER TABLE users ADD COLUMN plain_ticket_pwd VARCHAR(64) NOT NULL DEFAULT '' AFTER initial_password",
+        )
+        .execute(&pool)
+        .await
+        .context("khong them duoc cot plain_ticket_pwd vao bang users")?;
+    }
+
     seed(&pool).await?;
     Ok(pool)
 }
@@ -74,8 +92,8 @@ async fn seed(pool: &MySqlPool) -> anyhow::Result<()> {
         let salt = auth::new_salt();
         let hash = auth::hash_password(&salt, "admin123");
         sqlx::query(
-            "INSERT INTO users (username, full_name, role, salt, password_hash, initial_password) \
-             VALUES ('admin', 'Administrator', 'admin', ?, ?, '')",
+            "INSERT INTO users (username, full_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
+             VALUES ('admin', 'Administrator', 'admin', ?, ?, '', '')",
         )
         .bind(&salt)
         .bind(&hash)

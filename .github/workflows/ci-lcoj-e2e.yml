@@ -1,0 +1,125 @@
+# CI toan tuyen: cargo check -> cargo test -> E2E qua HTTP API tren MariaDB 11.4
+# (Auto Test-Gen -> nap Excel -> xuat PDF -> nop bai stdio + freopen voi
+# io_mode=auto -> /api/ranking solved_first -> CSV Top K -> proctor alert),
+# sau do cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu) va luu artifact.
+name: ci-lcoj-e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    name: check, test, E2E, cross-compile Windows
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: lcoj
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable + target Windows GNU
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install build tools (g++ cho judge, mingw-w64 cho cross-compile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ gcc-mingw-w64-x86-64
+
+      - name: cargo check
+        run: cargo check --all-targets
+
+      - name: cargo test
+        run: cargo test
+
+      - name: cargo build (server chay E2E)
+        run: cargo build
+
+      - name: Viet lcoj.toml cho CI
+        run: |
+          cat > lcoj.toml <<'EOF'
+          [server]
+          bind = "0.0.0.0"
+          port = 8080
+
+          [database]
+          url = "mysql://root:root@127.0.0.1:3306/lcoj"
+
+          [tools]
+          gpp = "g++"
+          python = "python3"
+
+          [judge]
+          parallel = 2
+          compile_timeout_ms = 60000
+          work_dir = ""
+
+          [proctor]
+          max_image_bytes = 1048576
+          max_total_bytes = 524288000
+          offline_after_sec = 15
+          EOF
+
+      - name: Khoi dong web server
+        run: |
+          ./target/debug/lcoj-judge > server.log 2>&1 &
+          echo $! > server.pid
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8080/api/health > /dev/null; then
+              echo "server da san sang sau ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server khong khoi dong duoc trong 60s"
+          cat server.log
+          exit 1
+
+      - name: E2E qua HTTP API (testgen, Excel, PDF, submit, ranking, CSV, proctor)
+        run: bash scripts/e2e.sh
+
+      - name: In log server
+        if: always()
+        run: cat server.log || true
+
+      - name: Cross-compile lcoj-judge.exe (x86_64-pc-windows-gnu)
+        run: |
+          set -o pipefail
+          if ! cargo build --release --target x86_64-pc-windows-gnu 2>&1 | tee cross-build.log; then
+            echo "::error::Cross-compile that bai, cac dong loi quan trong:"
+            grep -E "^error(\[|:)|undefined reference|cannot find|linker|collect2|note: run " cross-build.log \
+              | head -8 | while IFS= read -r line; do echo "::error::$line"; done
+            {
+              echo "### Cross-compile loi (tail)"
+              echo '```'
+              tail -60 cross-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Upload artifact lcoj-judge.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcoj-judge-windows-x64
+          path: target/x86_64-pc-windows-gnu/release/lcoj-judge.exe
+          if-no-files-found: error

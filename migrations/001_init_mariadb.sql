@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   salt VARCHAR(32) NOT NULL,
   password_hash CHAR(64) NOT NULL,
   initial_password VARCHAR(64) NOT NULL DEFAULT '',
+  plain_ticket_pwd VARCHAR(64) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -455,15 +455,18 @@ async fn insert_student(
 ) -> Result<bool, sqlx::Error> {
     let salt = new_salt();
     let hash = hash_password(&salt, password);
+    // Luu mat khau goc vao ca initial_password (cu) va plain_ticket_pwd (moi,
+    // giao vien mo HeidiSQL thay truc tiep) de khong lam gian doan cong cu cu.
     let r = sqlx::query(
-        "INSERT IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password) \
-         VALUES (?,?,?,'student',?,?,?)",
+        "INSERT IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
+         VALUES (?,?,?,'student',?,?,?,?)",
     )
     .bind(username)
     .bind(full_name)
     .bind(class_name)
     .bind(&salt)
     .bind(&hash)
+    .bind(password)
     .bind(password)
     .execute(pool)
     .await?;
@@ -580,8 +583,9 @@ pub async fn import_users(
 
 pub async fn list_users(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
+    // Doc mat khau goc tu cot plain_ticket_pwd (giao vien xem truc tiep tren HeidiSQL).
     let rows = sqlx::query(
-        "SELECT id, username, full_name, class_name, CAST(role AS CHAR) AS role, initial_password FROM users ORDER BY role, username",
+        "SELECT id, username, full_name, class_name, CAST(role AS CHAR) AS role, plain_ticket_pwd FROM users ORDER BY role, username",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -592,10 +596,10 @@ pub async fn list_users(State(state): State<Shared>, headers: HeaderMap) -> ApiR
         let full_name: String = r.try_get("full_name")?;
         let class_name: String = r.try_get("class_name")?;
         let role: String = r.try_get("role")?;
-        let pw: String = r.try_get("initial_password")?;
+        let pw: String = r.try_get("plain_ticket_pwd")?;
         out.push(json!({
             "id": id, "username": username, "full_name": full_name,
-            "class_name": class_name, "role": role, "initial_password": pw
+            "class_name": class_name, "role": role, "plain_ticket_pwd": pw
         }));
     }
     Ok(Json(json!({ "count": out.len(), "users": out })))
@@ -619,10 +623,13 @@ pub async fn set_password(
     let salt = new_salt();
     let hash = hash_password(&salt, &req.password);
     let r = sqlx::query(
-        "UPDATE users SET salt=?, password_hash=?, initial_password=IF(role='student', ?, '') WHERE username=?",
+        "UPDATE users SET salt=?, password_hash=?, \
+         initial_password=IF(role='student', ?, ''), \
+         plain_ticket_pwd=IF(role='student', ?, '') WHERE username=?",
     )
     .bind(&salt)
     .bind(&hash)
+    .bind(&req.password)
     .bind(&req.password)
     .bind(&req.username)
     .execute(&state.pool)
@@ -652,7 +659,7 @@ pub async fn tickets_pdf(
     let contest = resolve_contest(&state.pool, q.contest_id).await?;
     let class = q.class_name.clone().unwrap_or_default();
     let rows = sqlx::query(
-        "SELECT username, full_name, class_name, initial_password FROM users \
+        "SELECT username, full_name, class_name, plain_ticket_pwd FROM users \
          WHERE role='student' AND (?='' OR class_name=?) ORDER BY username",
     )
     .bind(&class)
@@ -665,7 +672,7 @@ pub async fn tickets_pdf(
             username: r.try_get("username")?,
             full_name: r.try_get("full_name")?,
             class_name: r.try_get("class_name")?,
-            password: r.try_get("initial_password")?,
+            password: r.try_get("plain_ticket_pwd")?,
         });
     }
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("localhost");
