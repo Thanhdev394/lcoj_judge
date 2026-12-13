@@ -1385,8 +1385,17 @@ pub struct UpdateUserReq {
     pub username: Option<String>,
     pub full_name: Option<String>,
     pub class_name: Option<String>,
-    /// Don vi (truong) - null/missing thi giu nguyen; gui null ro rang thi bo gan.
+    /// Don vi (truong): missing = giu nguyen, null = bo gan, so = gan moi.
+    #[serde(default, deserialize_with = "double_option_i64")]
     pub school_id: Option<Option<i64>>,
+}
+
+/// Doc JSON null thanh Some(None) (de phan biet "gui null" voi "khong gui").
+fn double_option_i64<'de, D>(d: D) -> Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Deserialize::deserialize(d)?))
 }
 
 /// PUT /api/admin/users/:id - sua SBD / ho ten / lop.
