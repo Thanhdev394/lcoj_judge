@@ -211,7 +211,7 @@ pub async fn submit(
         let cooldown = if online { state.cfg.submit_cooldown_secs } else { 0 };
         if cooldown > 0 {
             let last: Option<i64> = sqlx::query_scalar(
-                "SELECT created_ts FROM submissions WHERE user_id=? AND task_id=?                  ORDER BY id DESC LIMIT 1",
+                "SELECT created_at FROM submissions WHERE user_id=? AND task_id=?                  ORDER BY id DESC LIMIT 1",
             )
             .bind(s.user_id)
             .bind(req.task_id)
