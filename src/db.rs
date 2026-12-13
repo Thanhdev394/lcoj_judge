@@ -67,14 +67,14 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<SqlitePool> {
             .await
             .with_context(|| format!("migration schools loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
-    // Cot Subtask (idempotent) - them truoc ensure_columns.
+    // Cot Subtask (idempotent) - chay SAU ensure_columns (index can cot subtask).
+    ensure_columns(&pool).await?;
     for stmt in split_statements(MIGRATION_SUBTASK) {
         sqlx::query(&stmt)
             .execute(&pool)
             .await
             .with_context(|| format!("migration subtask loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
-    ensure_columns(&pool).await?;
 
     println!("[db] su dung SQLite nhung: {url}");
     seed(&pool).await?;
