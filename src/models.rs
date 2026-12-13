@@ -188,6 +188,8 @@ pub struct Board {
     pub frozen: bool,
     /// Nhan banner dong bang, vi du: BANG DIEM DANG DONG BANG - 60 phut cuoi.
     pub freeze_label: String,
+    /// user_id cua thi sinh dang xem bang (null khi chua dang nhap) - dung de to vang dong (Ban).
+    pub current_user_id: Option<i64>,
 }
 
 /// Su kien day qua WebSocket moi khi bai thay doi trang thai.

@@ -150,6 +150,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/submissions/:id", get(contest::submission_detail))
         // Bang diem
         .route("/api/ranking", get(ranking::api_ranking))
+        .route("/api/ranking/queue", get(ranking::api_queue))
         .route("/ws/ranking", get(ranking::ws_ranking))
         // Giam thi
         .route("/api/proctor/heartbeat", post(proctor::heartbeat))

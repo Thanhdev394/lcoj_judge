@@ -16,6 +16,8 @@
     <div id="freezeBanner" class="freeze-banner hidden"></div>
     <div id="judgeBar" class="hidden">
       <button id="judgeToggle" class="freeze-btn">Bật chế độ Giám khảo (xem thật)</button>
+      <button id="freezeNow" class="freeze-btn">Đóng băng ngay</button>
+      <button id="unfreezeBtn" class="freeze-btn">Giải băng bảng điểm (Unfreeze)</button>
     </div>
 
     <label for="search">Tìm SBD / họ tên</label>
@@ -37,9 +39,13 @@
   <main>
     <div id="tieBanner" class="banner hidden"></div>
     <div id="pendBanner" class="banner hidden"></div>
+    <div id="locTop" class="loc-card loc-top hidden"></div>
+    <div id="locBottom" class="loc-card loc-bottom hidden"></div>
     <table class="board" id="board"><thead></thead><tbody></tbody></table>
   </main>
 </div>
+<div id="ticker" class="ticker-bar"><div class="ticker-track" id="tickerTrack">Hang doi cham: Trong - San sang tiep nhan bai nop</div></div>
+<div class="build-badge" id="buildBadge">LCOJ-Judge | build ...</div>
 <script src="/app.js"></script>
 <script>
 let board = null, skew = 0, kTouched = false, refetchTimer = null;
@@ -93,12 +99,14 @@ function render() {
   let html = '';
   const rows = board.rows;
   const k = board.k;
+  const meId = board.current_user_id;
   rows.forEach((r, i) => {
     if (q && r.username.toLowerCase().indexOf(q) < 0 && r.full_name.toLowerCase().indexOf(q) < 0) return;
     const lastTop = k > 0 && i === Math.min(k, rows.length) - 1;
-    const cls = (r.admitted ? 'topk ' : '') + (lastTop ? 'topk-last' : '');
-    html += '<tr class="' + cls + '"><td class="rank"><b>' + r.rank + '</b>' + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '') + '</td>' +
-      '<td>' + esc(r.username) + '</td><td class="name">' + esc(r.full_name) + (r.class_name ? ' <span class="muted">(' + esc(r.class_name) + ')</span>' : '') + '</td>' +
+    const isMe = meId != null && r.user_id === meId;
+    const cls = (r.admitted ? 'topk ' : '') + (lastTop ? 'topk-last ' : '') + (isMe ? 'row-me' : '');
+    html += '<tr class="' + cls + '" data-user="' + r.user_id + '"><td class="rank"><b>' + r.rank + '</b>' + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '') + '</td>' +
+      '<td>' + esc(r.username) + '</td><td class="name">' + esc(r.full_name) + (isMe ? ' <span class="me-tag">(Ban)</span>' : '') + (r.class_name ? ' <span class="muted">(' + esc(r.class_name) + ')</span>' : '') + '</td>' +
       r.cells.map((c, j) => cellHtml(c, board.tasks[j])).join('') +
       '<td><b>' + r.total.toFixed(2) + '</b></td><td>' + r.penalty_min + '</td></tr>';
     if (lastTop) html += '<tr class="cutline-note"><td colspan="' + (5 + board.tasks.length) + '">Vạch trúng tuyển: Top ' + k + '</td></tr>';
@@ -120,7 +128,98 @@ function render() {
   } else fb.classList.add('hidden');
   const jt = document.getElementById('judgeToggle');
   if (jt) jt.textContent = judgeMode ? 'Đang xem thật (Giám khảo) - Tắt' : 'Bật chế độ Giám khảo (xem thật)';
+  updateLocator();
 }
+
+// ---------------------------------------------------------------------------
+// Con tro chi vi tri cua ban khi hang bi khuat khoi khung nhin
+// ---------------------------------------------------------------------------
+function updateLocator() {
+  const top = document.getElementById('locTop');
+  const bottom = document.getElementById('locBottom');
+  const row = document.querySelector('#board tbody tr.row-me');
+  if (!board || !row) { top.classList.add('hidden'); bottom.classList.add('hidden'); return; }
+  const meId = board.current_user_id;
+  const meRow = board.rows.find(r => r.user_id === meId);
+  const label = meRow ? ('Hang #' + meRow.rank + ' - ' + meRow.username) : '';
+  const rect = row.getBoundingClientRect();
+  const viewBottom = window.innerHeight - 44; // chua thanh ticker o day duoi
+  const inView = rect.top >= 0 && rect.bottom <= viewBottom;
+  if (inView) {
+    top.classList.add('hidden'); bottom.classList.add('hidden');
+    return;
+  }
+  if (rect.bottom > viewBottom) {
+    top.classList.add('hidden');
+    bottom.classList.remove('hidden');
+    bottom.textContent = 'v Vi tri cua ban: ' + label + ' (Bam de cuon xuong)';
+  } else {
+    bottom.classList.add('hidden');
+    top.classList.remove('hidden');
+    top.textContent = '^ Vi tri cua ban: ' + label + ' (Bam de cuon len)';
+  }
+}
+
+function scrollToMe(card) {
+  const row = document.querySelector('#board tbody tr.row-me');
+  if (!row) return;
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.classList.remove('flash-me');
+  void row.offsetWidth; // khoi lai animation
+  row.classList.add('flash-me');
+  setTimeout(() => row.classList.remove('flash-me'), 1600);
+}
+document.getElementById('locTop').onclick = function () { scrollToMe(this); };
+document.getElementById('locBottom').onclick = function () { scrollToMe(this); };
+window.addEventListener('scroll', updateLocator, { passive: true });
+window.addEventListener('resize', updateLocator);
+
+// ---------------------------------------------------------------------------
+// Thanh ticker chay ngang: bai DANG cham + DANG cho theo thu tu hang doi
+// ---------------------------------------------------------------------------
+async function loadQueue() {
+  try {
+    const d = await api('/api/ranking/queue');
+    const track = document.getElementById('tickerTrack');
+    let text;
+    if (!d.items || !d.items.length) {
+      text = 'Hang doi cham: Trong - San sang tiep nhan bai nop';
+    } else {
+      text = d.items.map(it => {
+        if (it.kind === 'testing') {
+          const t = it.total > 0 ? ('Test ' + it.done + '/' + it.total) : 'dang chay';
+          return '[DANG CHAM] ' + it.username + ' - ' + it.task_code + ' (' + t + ')';
+        }
+        return '[CHO CHAM] ' + it.username + ' - ' + it.task_code;
+      }).join('  |  ');
+    }
+    // Nhan 2 lan de chay vong lap lien tuc.
+    track.innerHTML = '<span>' + esc(text) + '</span><span aria-hidden="true">' + esc(text) + '</span>';
+    track.classList.toggle('ticker-scroll', !!d.items && d.items.length > 0);
+  } catch (e) { /* giu noi dung cu */ }
+}
+
+// Nhan ban build hien tai (goc duoi ben phai).
+api('/api/version').then(v => {
+  document.getElementById('buildBadge').textContent =
+    'LCOJ-Judge | build v' + v.version + ' (' + v.git_hash + ' - ' + v.build_date + ')';
+}).catch(() => {});
+
+// Nut dong bang / giai bang cho admin tren /ranking.
+document.getElementById('freezeNow').onclick = async () => {
+  if (!board) return;
+  try {
+    await api('/api/admin/contests/' + board.contest.id + '/freeze', { method: 'POST' });
+    scheduleLoad(); loadQueue();
+  } catch (e) { alert('Dong bang that bai: ' + e.message); }
+};
+document.getElementById('unfreezeBtn').onclick = async () => {
+  if (!board) return;
+  try {
+    await api('/api/admin/contests/' + board.contest.id + '/unfreeze', { method: 'POST' });
+    scheduleLoad(); loadQueue();
+  } catch (e) { alert('Giai bang that bai: ' + e.message); }
+};
 
 function patchLive(m) {
   if (!board) return;
@@ -150,8 +249,8 @@ function connect() {
   ws.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data);
-      if (m.type === 'submission') { patchLive(m); scheduleLoad(); }
-      else if (m.type === 'resync') scheduleLoad();
+      if (m.type === 'submission') { patchLive(m); scheduleLoad(); loadQueue(); }
+      else if (m.type === 'resync') { scheduleLoad(); loadQueue(); }
     } catch (e) { /* bo qua */ }
   };
   ws.onclose = () => setTimeout(connect, 2000);
@@ -172,8 +271,10 @@ document.getElementById('judgeToggle').onclick = () => {
 };
 document.getElementById('kInput').onchange = () => { kTouched = true; load().catch(() => {}); };
 load().catch(e => { document.querySelector('#board tbody').innerHTML = '<tr><td class="err">' + esc(e.message) + '</td></tr>'; });
+loadQueue().catch(() => {});
 setInterval(tick, 1000);
 setInterval(() => load().catch(() => {}), 30000);
+setInterval(() => loadQueue().catch(() => {}), 15000);
 connect();
 </script>
 </body>

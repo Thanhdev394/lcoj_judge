@@ -426,3 +426,89 @@ tr.cutline-note td { background: #ecfdf3; color: var(--ok-dark); font-weight: 60
 }
 .freeze-btn:hover { background: #274a75; }
 #judgeBar { margin-bottom: 4px; }
+
+/* ---------------------------------------------------------------------------
+   Bang diem truc tiep: ticker chay ngang, to vang dong (Ban), con tro chi vi tri
+   --------------------------------------------------------------------------- */
+.ticker-bar {
+  position: fixed;
+  left: 0;
+  right: 240px;
+  bottom: 0;
+  height: 30px;
+  background: #0b1220;
+  border-top: 1px solid #1f2a44;
+  color: #93c5fd;
+  overflow: hidden;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+}
+.ticker-track {
+  display: inline-flex;
+  white-space: nowrap;
+  font-size: 13px;
+  font-family: ui-monospace, monospace;
+}
+.ticker-track span { padding-right: 80px; }
+.ticker-scroll { animation: ticker-run 22s linear infinite; }
+@keyframes ticker-run {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.build-badge {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  min-width: 232px;
+  height: 30px;
+  padding: 0 12px;
+  background: #0b1220;
+  border-top: 1px solid #1f2a44;
+  border-left: 1px solid #1f2a44;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 30px;
+  text-align: right;
+  z-index: 41;
+  font-family: ui-monospace, monospace;
+}
+.rank-layout { padding-bottom: 40px; }
+
+/* To vang dong cua thi sinh dang xem (Ban). */
+tr.row-me td { background: #fef9c3; }
+tr.row-me td:first-child { border-left: 4px solid #eab308; }
+.me-tag {
+  color: #a16207;
+  font-weight: 700;
+  font-size: 12px;
+  border: 1px solid #eab308;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: #fef9c3;
+}
+tr.flash-me td { animation: me-flash 1.5s ease-in-out 2; }
+@keyframes me-flash {
+  0%, 100% { background: #fef9c3; }
+  50% { background: #fde68a; }
+}
+
+/* The chi vi tri cua ban (oc khoi khung nhin). */
+.loc-card {
+  position: fixed;
+  left: 55%;
+  transform: translateX(-50%);
+  background: #1d4ed8;
+  color: #eff6ff;
+  border: 1px solid #60a5fa;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  z-index: 45;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+}
+.loc-card:hover { background: #1e40af; }
+.loc-top { top: 8px; }
+.loc-bottom { bottom: 40px; }
