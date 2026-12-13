@@ -645,3 +645,12 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 /* Hang bai nop trong tab Bai nop - bam de xem chi tiet. */
 #subTable tr.clickable { cursor: pointer; }
 #subTable tr.clickable:hover { background: #eef2ff; }
+
+
+/* ===== KHOI KET NOI PHONG THI (admin tab May cham) ===== */
+#tunnel_card .row { align-items: center; }
+#tn_qr { display: inline-block; background: #fff; padding: 6px; border: 1px solid #d0d0d0; border-radius: 6px; }
+#tn_qr svg { display: block; }
+#tn_public_url { font-family: monospace; }
+#tn_status { margin: 6px 0 10px; }
+#tn_backup_msg, #tn_msg { font-size: 13px; }

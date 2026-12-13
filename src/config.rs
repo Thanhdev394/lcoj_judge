@@ -11,6 +11,27 @@ pub struct Config {
     pub tools: ToolsConfig,
     pub judge: JudgeConfig,
     pub proctor: ProctorConfig,
+    /// Che do khoi chay: "offline" (mang LAN, giam sat nghiem ngat) hoac
+    /// "online" (Cloudflare Tunnel, cho phep tra cu tai nha, co cooldown nop bai).
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    /// Token cua Cloudflare Named Tunnel (rong = dung Quick Tunnel fallback).
+    #[serde(default)]
+    pub tunnel_token: String,
+    /// Dia chi HTTPS cong khai gan voi Named Tunnel, vi du https://lcoj.dttlc.id.vn.
+    #[serde(default)]
+    pub public_url: String,
+    /// Gioi han so giay toi thieu giua hai lan nop bai cung mot thi sinh (che do online).
+    #[serde(default = "default_cooldown")]
+    pub submit_cooldown_secs: u64,
+}
+
+fn default_mode() -> String {
+    "offline".into()
+}
+
+fn default_cooldown() -> u64 {
+    5
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -131,12 +152,21 @@ fn find_config_path() -> Option<PathBuf> {
 }
 
 /// Noi dung lcoj.toml mac dinh khi chuong trinh chua co tep cau hinh.
-fn default_config_toml() -> String {
+pub fn default_config_toml() -> String {
     let d = Config::default();
     format!(
         "# LCOJ-Judge - cau hinh mac dinh tu tao (Zero-Config).
 # Chinh sua de phu hop; xem lcoj.toml.example.
 
+# Che do khoi chay: offline (mang LAN phong may) hoac online (Internet qua Cloudflare Tunnel).
+# Ghi de bang tham so dong lenh: lcoj-judge.exe --mode offline | --mode online
+mode = \"{mode}\"
+# Token Cloudflare Named Tunnel (de trong de dung Quick Tunnel https://*.trycloudflare.com).
+tunnel_token = \"{tunnel_token}\"
+# Dia chi HTTPS cong khai gan voi Named Tunnel.
+public_url = \"{public_url}\"
+# Gioi han so giay giua hai lan nop bai (chi ap dung o che do online).
+submit_cooldown_secs = {submit_cooldown_secs}
 [server]
 bind = \"{bind}\"
 port = {port}
@@ -161,6 +191,7 @@ work_dir = \"{work_dir}\"
 max_image_bytes = {max_image_bytes}
 max_total_bytes = {max_total_bytes}
 offline_after_sec = {offline_after_sec}
+
 ",
         bind = d.server.bind,
         port = d.server.port,
@@ -174,6 +205,12 @@ offline_after_sec = {offline_after_sec}
         max_image_bytes = d.proctor.max_image_bytes,
         max_total_bytes = d.proctor.max_total_bytes,
         offline_after_sec = d.proctor.offline_after_sec,
+        // Config::default() cho mode rong va cooldown 0 (derive) - khi tao file
+        // moi phai ghi gia tri mac dinh that (offline / 5s).
+        mode = if d.mode.is_empty() { "offline".to_string() } else { d.mode.clone() },
+        tunnel_token = d.tunnel_token,
+        public_url = d.public_url,
+        submit_cooldown_secs = if d.submit_cooldown_secs == 0 { default_cooldown() } else { d.submit_cooldown_secs },
     )
 }
 
@@ -225,5 +262,167 @@ pub fn load() -> anyhow::Result<Config> {
     if cfg.judge.max_output_bytes == 0 {
         cfg.judge.max_output_bytes = 64 * 1024 * 1024;
     }
+    if let Ok(v) = std::env::var("LCOJ_MODE") {
+        cfg.mode = v;
+    }
+    if let Ok(v) = std::env::var("LCOJ_SUBMIT_COOLDOWN_SECS") {
+        cfg.submit_cooldown_secs = v.parse()?;
+    }
+    cfg.mode = cfg.mode.trim().to_lowercase();
+    if cfg.mode != "offline" && cfg.mode != "online" {
+        return Err(anyhow::anyhow!("mode must be offline or online (got '{}')", cfg.mode));
+    }
+    if cfg.submit_cooldown_secs > 3600 {
+        cfg.submit_cooldown_secs = 3600;
+    }
     Ok(cfg)
+}
+
+/// Phan tich tham so dong lenh `--mode offline` / `--mode online` / `--mode=online`.
+/// Tra ve None neu khong co tham so mode (dung gia tri trong lcoj.toml).
+pub fn parse_cli_mode(args: &[String]) -> anyhow::Result<Option<String>> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--mode" {
+            let v = args
+                .get(i + 1)
+                .ok_or_else(|| anyhow::anyhow!("--mode can value: offline or online"))?;
+            validate_mode(v)?;
+            return Ok(Some(v.to_lowercase()));
+        }
+        if let Some(v) = a.strip_prefix("--mode=") {
+            validate_mode(v)?;
+            return Ok(Some(v.to_lowercase()));
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+fn validate_mode(v: &str) -> anyhow::Result<()> {
+    let v = v.to_lowercase();
+    if v == "offline" || v == "online" {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!("mode must be offline or online (got '{v}')"))
+    }
+}
+
+/// Cap nhat (them hoac thay) mot khoa top-level trong noi dung lcoj.toml.
+pub fn upsert_toml_key(text: &str, key: &str, value: &str) -> String {
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    let line = format!("{key} = \"{escaped}\"");
+    let mut out = String::new();
+    let mut replaced = false;
+    for l in text.lines() {
+        let trimmed = l.trim();
+        let is_key = !trimmed.starts_with('#')
+            && !trimmed.starts_with('[')
+            && trimmed
+                .strip_prefix(key)
+                .map(|rest| rest.trim_start().starts_with('='))
+                .unwrap_or(false);
+        if is_key && !replaced {
+            out.push_str(&line);
+            out.push('\n');
+            replaced = true;
+        } else {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    if !replaced {
+        // Chèn TRƯỚC section header dau tien (vd [server]) de khoa luon nam
+        // top-level - neu append cuoi file roi roi vao [proctor] thi load() bo qua.
+        let lines: Vec<&str> = out.lines().collect();
+        let first_section = lines.iter().position(|l| l.trim_start().starts_with('['));
+        let mut result = String::new();
+        match first_section {
+            Some(idx) => {
+                for l in &lines[..idx] {
+                    result.push_str(l);
+                    result.push('\n');
+                }
+                result.push_str(&line);
+                result.push('\n');
+                for l in &lines[idx..] {
+                    result.push_str(l);
+                    result.push('\n');
+                }
+            }
+            None => {
+                result.push_str(&out);
+                result.push_str(&line);
+                result.push('\n');
+            }
+        }
+        return result;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parse_mode_flag_forms() {
+        assert_eq!(
+            parse_cli_mode(&args(&["lcoj-judge.exe", "--mode", "offline"])).unwrap(),
+            Some("offline".to_string())
+        );
+        assert_eq!(
+            parse_cli_mode(&args(&["--no-browser", "--mode=online"])).unwrap(),
+            Some("online".to_string())
+        );
+        assert_eq!(parse_cli_mode(&args(&["--no-browser"])).unwrap(), None);
+        assert!(parse_cli_mode(&args(&["--mode"])).is_err());
+        assert!(parse_cli_mode(&args(&["--mode", "cloud"])).is_err());
+    }
+
+    #[test]
+    fn upsert_replaces_and_appends() {
+        let base = "[server]\nport = 8080\n";
+        let r = upsert_toml_key(base, "mode", "online");
+        assert!(r.contains("mode = \"online\""), "{r}");
+        assert!(r.contains("port = 8080"), "{r}");
+        let r2 = upsert_toml_key(&r, "mode", "offline");
+        assert!(r2.contains("mode = \"offline\"") && !r2.contains("mode = \"online\""), "{r2}");
+        let r3 = upsert_toml_key(&r2, "tunnel_token", "abc\"def");
+        assert!(r3.contains("tunnel_token = \"abc\\\"def\""), "{r3}");
+    }
+
+    #[test]
+    fn tunnel_keys_roundtrip_through_upsert_and_parse() {
+        // Luu tunnel_token (co ky tu dac biet) + public_url -> doc lai bang toml.
+        let text = upsert_toml_key(&default_config_toml(), "tunnel_token", "tok\"en\\123");
+        let text = upsert_toml_key(&text, "public_url", "https://lcoj-x.trycloudflare.com");
+        let v: toml::Value = toml::from_str(&text).expect("toml van parse duoc");
+        assert_eq!(v["tunnel_token"].as_str(), Some("tok\"en\\123"));
+        assert_eq!(v["public_url"].as_str(), Some("https://lcoj-x.trycloudflare.com"));
+        // Ghi lai lan nua -> van dung (upsert thay the, khong nhan doi).
+        let text2 = upsert_toml_key(&text, "tunnel_token", "moi");
+        let v2: toml::Value = toml::from_str(&text2).unwrap();
+        assert_eq!(v2["tunnel_token"].as_str(), Some("moi"));
+        assert_eq!(v2["public_url"].as_str(), Some("https://lcoj-x.trycloudflare.com"));
+        assert_eq!(
+            text2.matches("tunnel_token").count(),
+            1,
+            "khong duoc tao khoa trung"
+        );
+    }
+
+    #[test]
+    fn default_config_has_offline_mode() {
+        let cfg: Config = toml::from_str(&default_config_toml()).unwrap();
+        assert_eq!(cfg.mode, "offline");
+        assert_eq!(cfg.submit_cooldown_secs, 5);
+        assert_eq!(cfg.tunnel_token, "");
+        assert_eq!(cfg.public_url, "");
+    }
 }

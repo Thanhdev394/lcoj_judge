@@ -1233,4 +1233,81 @@ PYEOF
 case "$stv2" in AC | PARTIAL) ;; *) fail "bai sai sample khong cham duoc (status=$stv2)" ;; esac
 log "subtask scoring OK: bai that 1 test Subtask 1 nhan 0 diem nhom do"
 
+# ---------------------------------------------------------------------------
+# X. Che do Offline/Online + Cloudflare Tunnel + sao luu du lieu + cooldown
+# ---------------------------------------------------------------------------
+# X1. Mat dinh la offline + /api/runtime cong khai.
+rt=$(curl -sf "$BASE/api/runtime") || fail "/api/runtime that bai"
+[ "$(echo "$rt" | json_get 'd["mode"]')" = "offline" ] || fail "mode mat dinh khong phai offline: $rt"
+[ "$(echo "$rt" | json_get 'd["cooldown_secs"]')" = "0" ] || fail "offline thi cooldown phai 0"
+log "/api/runtime: offline + cooldown=0 OK"
+
+# X2. Admin xem trang thai tunnel.
+tun=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tunnel") || fail "GET /api/admin/tunnel that bai"
+[ "$(echo "$tun" | json_get 'd["mode"]')" = "offline" ] || fail "tunnel mode khong phai offline: $tun"
+log "GET /api/admin/tunnel OK"
+
+# X3. Chuyen sang online -> tu dong sao luu lcoj.db.
+rm -rf backups
+mt=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"mode":"online"}' "$BASE/api/admin/tunnel/mode") || fail "POST tunnel/mode online that bai"
+[ "$(echo "$mt" | json_get 'd["mode"]')" = "online" ] || fail "khong chuyen duoc online: $mt"
+nbak=$(ls -1 backups/lcoj_backup_*.db 2>/dev/null | wc -l | tr -d ' ')
+[ "$nbak" -ge 1 ] || fail "khong tao duoc backup khi chuyen sang online"
+bmagic=$(head -c 15 "backups/$(ls backups | head -1)")
+[ "$bmagic" = "SQLite format 3" ] || fail "tep backup khong phai SQLite: $bmagic"
+log "sang online -> backup OK ($nbak ban, magic SQLite)"
+
+# X4. Tai ban sao luu qua API admin.
+dl="$WORK/backup_download.db"
+hdrs=$(curl -s -D - -o "$dl" -b "$ADMIN_JAR" "$BASE/api/admin/backup/download")
+echo "$hdrs" | head -1 | grep -q ' 200 ' || fail "backup/download khong tra 200"
+echo "$hdrs" | grep -qi 'content-disposition: attachment' || fail "thieu header attachment"
+head -c 15 "$dl" | grep -q 'SQLite format 3' || fail "backup download khong phai SQLite"
+log "GET /api/admin/backup/download OK"
+
+# X5. Luu cau hinh Named Tunnel vao lcoj.toml.
+cfg=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"public_url":"https://lcoj-test.trycloudflare.com","tunnel_token":"e2e-test-token-123"}' \
+  "$BASE/api/admin/tunnel/config") || fail "POST tunnel/config that bai"
+grep -q 'tunnel_token = "e2e-test-token-123"' lcoj.toml || fail "lcoj.toml khong chua tunnel_token"
+grep -q 'public_url = "https://lcoj-test.trycloudflare.com"' lcoj.toml || fail "lcoj.toml khong chua public_url"
+tun2=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tunnel") || fail "GET tunnel sau luu that bai"
+[ "$(echo "$tun2" | json_get 'd["token_set"]')" = "True" ] || fail "token_set khong len true"
+[ "$(echo "$tun2" | json_get 'd["configured_url"]')" = "https://lcoj-test.trycloudflare.com" ] || fail "configured_url sai"
+log "luu tunnel_token + public_url vao lcoj.toml OK"
+
+# X6. Cooldown nop bai chi bat khi online (mac dinh 5s, submit 2 lan lien tiep -> lan 2 = 429).
+sleep 6   # cho cooldown cua cac buoc truoc het han (neu co)
+cd_payload=$(python3 -c "
+import json, pathlib, sys
+print(json.dumps({'task_id': int(sys.argv[1]), 'language': 'cpp',
+                  'code': pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')}))" \
+  "$task_id" "$ROOT/testdata/sum_stdio.cpp")
+c1=$(curl -s -o "$WORK/cd1.json" -w '%{http_code}' -b "$STUDENT_JAR" \
+  -H 'Content-Type: application/json' -d "$cd_payload" "$BASE/api/submit")
+[ "$c1" = "200" ] || fail "submit lan 1 khi online phai 200, got $c1"
+c2=$(curl -s -o "$WORK/cd2.json" -w '%{http_code}' -b "$STUDENT_JAR" \
+  -H 'Content-Type: application/json' -d "$cd_payload" "$BASE/api/submit")
+[ "$c2" = "429" ] || fail "submit lan 2 phai 429 do cooldown, got $c2 ($(cat "$WORK/cd2.json"))"
+log "cooldown online OK: lan 1 = 200, lan 2 = 429"
+
+# X7. Quay lai offline -> het cooldown, submit lai duoc.
+mt2=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"mode":"offline"}' "$BASE/api/admin/tunnel/mode") || fail "POST tunnel/mode offline that bai"
+[ "$(echo "$mt2" | json_get 'd["mode"]')" = "offline" ] || fail "khong quay duoc offline"
+sleep 1
+rt2=$(curl -sf "$BASE/api/runtime") || fail "/api/runtime (offline) that bai"
+[ "$(echo "$rt2" | json_get 'd["cooldown_secs"]')" = "0" ] || fail "offline thi cooldown phai 0"
+c3=$(curl -s -o "$WORK/cd3.json" -w '%{http_code}' -b "$STUDENT_JAR" \
+  -H 'Content-Type: application/json' -d "$cd_payload" "$BASE/api/submit")
+[ "$c3" = "200" ] || fail "submit khi offline phai 200 (khong cooldown), got $c3"
+log "offline lai -> submit OK (het cooldown)"
+
+# X8. Trang FE da gan che do + QR (kiem tra static).
+curl -sf "$BASE/" | grep -q 'loadRuntimeMode' || fail "index.html thieu loadRuntimeMode"
+curl -sf "$BASE/admin" | grep -q 'tn_save' || fail "admin.html thieu khui tunnel"
+curl -sf "$BASE/qrcode.js" | grep -q 'LCOJ_QR' || fail "qrcode.js khong duoc phuc vu"
+log "FE static: proctor conditional + admin tunnel + qrcode.js OK"
+
 log "TOAN BO E2E PASS"

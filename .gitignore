@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LCOJ-Judge: output chay thuc (zero-config) + ban sao luu + goi portable
+lcoj.db
+lcoj.toml
+backups/
+lcoj-judge.exe
+cloudflared.exe
+LCOJ-Offline.bat
+LCOJ-Online.bat
+HUONG_DAN_SU_DUNG.txt
+LCOJ-Judge-Portable.zip

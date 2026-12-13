@@ -276,7 +276,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
     let mut max_time = 0i64;
     let mut max_mem = 0i64;
 
-    for (n, (tid, idx, group, weight, st, sw)) in tests.iter().enumerate() {
+    for (n, (tid, idx, group, weight, st, _sw)) in tests.iter().enumerate() {
         let data = sqlx::query("SELECT input_data, output_data FROM testcases WHERE id=?")
             .bind(tid)
             .fetch_one(pool)

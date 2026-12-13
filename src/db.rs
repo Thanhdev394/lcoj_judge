@@ -172,3 +172,73 @@ mod tests {
         assert!(cfg.url.starts_with("sqlite:"), "url mac dinh phai la SQLite: {}", cfg.url);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Sao luu du lieu (Auto-Backup khi che do online)
+// ---------------------------------------------------------------------------
+
+/// Tao mot ban sao luu nhat quan cua lcoj.db vao thu muc `backups/`
+/// dang `lcoj_backup_YYYYMMDD_HHMMSS.db` va giu lai 20 ban gan nhat.
+/// Dung `VACUUM INTO` - ban sao luu dong bo duoc ngay khi server dang chay.
+pub async fn backup_now(pool: &SqlitePool) -> anyhow::Result<std::path::PathBuf> {
+    let dir = std::path::Path::new("backups");
+    std::fs::create_dir_all(dir)?;
+    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let path = dir.join(format!("lcoj_backup_{ts}.db"));
+    // VACUUM INTO that bai neu target da ton tai - truong hop 2 lan backup cung giay
+    // (vd: chuyen online roi nhan nut Tai ngay) -> xoa file cu cung ten truoc.
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    let lit = path.display().to_string().replace('\'', "''");
+    sqlx::query(&format!("VACUUM INTO '{lit}'"))
+        .execute(pool)
+        .await
+        .with_context(|| format!("sao luu that bai: {}", path.display()))?;
+    prune_backups(dir, 20);
+    println!("[db] da sao luu vao {}", path.display());
+    Ok(path)
+}
+
+/// Giu lai `keep` ban sao luu gan nhat, xoa cac ban cu hon (theo ten timestamp).
+pub fn prune_backups(dir: &std::path::Path, keep: usize) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<std::path::PathBuf> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("lcoj_backup_") && n.ends_with(".db"))
+                .unwrap_or(false)
+        })
+        .collect();
+    files.sort();
+    files.reverse(); // ten timestamp tang dan -> lon nhat truoc
+    for old in files.into_iter().skip(keep) {
+        if std::fs::remove_file(&old).is_ok() {
+            println!("[db] da xoa ban sao luu cu {}", old.display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn prune_keeps_newest_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..25 {
+            let p = dir.path().join(format!("lcoj_backup_20260101_{i:06}.db"));
+            std::fs::write(&p, b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("khac.txt"), b"y").unwrap();
+        prune_backups(dir.path(), 20);
+        let n = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(n, 21, "20 backup + 1 file khac"); // 20 backup + 1 file khac
+        let has_old = dir.path().join("lcoj_backup_20260101_000000.db").exists();
+        assert!(!has_old, "ban cu nhat bi xoa");
+        assert!(dir.path().join("lcoj_backup_20260101_000024.db").exists());
+    }
+}
