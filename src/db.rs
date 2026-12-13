@@ -185,6 +185,11 @@ pub async fn backup_now(pool: &SqlitePool) -> anyhow::Result<std::path::PathBuf>
     std::fs::create_dir_all(dir)?;
     let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
     let path = dir.join(format!("lcoj_backup_{ts}.db"));
+    // VACUUM INTO that bai neu target da ton tai - truong hop 2 lan backup cung giay
+    // (vd: chuyen online roi nhan nut Tai ngay) -> xoa file cu cung ten truoc.
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
     let lit = path.display().to_string().replace('\'', "''");
     sqlx::query(&format!("VACUUM INTO '{lit}'"))
         .execute(pool)
