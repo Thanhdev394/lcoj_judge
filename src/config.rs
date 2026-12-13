@@ -158,6 +158,15 @@ pub fn default_config_toml() -> String {
         "# LCOJ-Judge - cau hinh mac dinh tu tao (Zero-Config).
 # Chinh sua de phu hop; xem lcoj.toml.example.
 
+# Che do khoi chay: offline (mang LAN phong may) hoac online (Internet qua Cloudflare Tunnel).
+# Ghi de bang tham so dong lenh: lcoj-judge.exe --mode offline | --mode online
+mode = \"{mode}\"
+# Token Cloudflare Named Tunnel (de trong de dung Quick Tunnel https://*.trycloudflare.com).
+tunnel_token = \"{tunnel_token}\"
+# Dia chi HTTPS cong khai gan voi Named Tunnel.
+public_url = \"{public_url}\"
+# Gioi han so giay giua hai lan nop bai (chi ap dung o che do online).
+submit_cooldown_secs = {submit_cooldown_secs}
 [server]
 bind = \"{bind}\"
 port = {port}
@@ -183,15 +192,6 @@ max_image_bytes = {max_image_bytes}
 max_total_bytes = {max_total_bytes}
 offline_after_sec = {offline_after_sec}
 
-# Che do khoi chay: "offline" (mang LAN phong may) hoac "online" (Internet qua Cloudflare Tunnel).
-# Ghi de bang tham so dong lenh: lcoj-judge.exe --mode offline | --mode online
-mode = "{mode}"
-# Token Cloudflare Named Tunnel (de trong de dung Quick Tunnel https://*.trycloudflare.com).
-tunnel_token = "{tunnel_token}"
-# Dia chi HTTPS cong khai gan voi Named Tunnel.
-public_url = "{public_url}"
-# Gioi han so giay giua hai lan nop bai (chi ap dung o che do online).
-submit_cooldown_secs = {submit_cooldown_secs}
 ",
         bind = d.server.bind,
         port = d.server.port,
@@ -331,8 +331,31 @@ pub fn upsert_toml_key(text: &str, key: &str, value: &str) -> String {
         }
     }
     if !replaced {
-        out.push_str(&line);
-        out.push('\n');
+        // Chèn TRƯỚC section header dau tien (vd [server]) de khoa luon nam
+        // top-level - neu append cuoi file roi roi vao [proctor] thi load() bo qua.
+        let lines: Vec<&str> = out.lines().collect();
+        let first_section = lines.iter().position(|l| l.trim_start().starts_with('['));
+        let mut result = String::new();
+        match first_section {
+            Some(idx) => {
+                for l in &lines[..idx] {
+                    result.push_str(l);
+                    result.push('\n');
+                }
+                result.push_str(&line);
+                result.push('\n');
+                for l in &lines[idx..] {
+                    result.push_str(l);
+                    result.push('\n');
+                }
+            }
+            None => {
+                result.push_str(&out);
+                result.push_str(&line);
+                result.push('\n');
+            }
+        }
+        return result;
     }
     out
 }

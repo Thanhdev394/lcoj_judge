@@ -188,7 +188,7 @@ async fn poll_loop(tunnel: TunnelShared, port: u16) {
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         // --- Quyet dinh theo trang thai (giu lock ngan) ---
-        let mut do_spawn = false;
+        let do_spawn;
         {
             let mut st = match tunnel.lock() {
                 Ok(g) => g,
