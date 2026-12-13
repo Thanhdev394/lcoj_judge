@@ -113,7 +113,7 @@ iframe.pdf { width: 100%; height: 520px; border: 1px solid var(--line); border-r
   border-radius: 10px;
   padding: 16px;
 }
-.rank-side img.logo { width: 110px; height: 110px; object-fit: contain; background: #fff; border-radius: 50%; display: block; margin: 0 auto 10px auto; padding: 6px; }
+.rank-side img.logo { width: 110px; height: 110px; object-fit: cover; border-radius: 50%; display: block; margin: 0 auto 10px auto; }
 .rank-side h2 { text-align: center; font-size: 17px; }
 .rank-side .countdown { text-align: center; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 10px 0 2px 0; }
 .rank-side .phase { text-align: center; color: #aebbd9; margin-bottom: 12px; }
