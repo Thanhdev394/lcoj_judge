@@ -97,6 +97,7 @@ mod tests {
             tie_warning: true,
             frozen: false,
             freeze_label: String::new(),
+            current_user_id: None,
         };
         let bytes = build_csv(&board);
         assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);

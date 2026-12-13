@@ -7,7 +7,7 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::Json;
 use serde::Deserialize;
-use sqlx::SqlitePool;
+use sqlx::{Row, SqlitePool};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::contest::{now_ts, resolve_contest};
@@ -236,6 +236,7 @@ pub async fn compute_board(
         tie_warning,
         frozen,
         freeze_label,
+        current_user_id: None,
     })
 }
 
@@ -257,7 +258,59 @@ pub async fn api_ranking(
     // Chi admin moi xem that ket qua trong ky dong bang (?judge=1).
     let show_frozen = q.judge.as_deref() == Some("1")
         && super::auth::require_admin(&state, &headers).is_ok();
-    Ok(Json(compute_board(&state.pool, contest, k, show_frozen).await?))
+    let mut board = compute_board(&state.pool, contest, k, show_frozen).await?;
+    // Thong tin thi sinh dang xem (de to vang dong "Ban" tren bang).
+    board.current_user_id = super::auth::session(&state, &headers).map(|s| s.user_id);
+    Ok(Json(board))
+}
+
+/// Hang muc hang doi cham hien tai - dung cho thanh ticker chay ngang tren /ranking.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct QueueItem {
+    /// "testing" = dang cham, "queued" = cho cham.
+    pub kind: &'static str,
+    pub submission_id: i64,
+    pub user_id: i64,
+    pub username: String,
+    pub task_code: String,
+    pub done: i64,
+    pub total: i64,
+}
+
+/// GET /api/ranking/queue - danh sach bai DANG cham / DANG cho theo thu tu hang doi.
+pub async fn api_queue(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT s.id, s.user_id, u.username, t.code, s.progress_done, s.progress_total, s.status          FROM submissions s          JOIN users u ON u.id = s.user_id          JOIN tasks t ON t.id = s.task_id          WHERE s.status = 'RUNNING' OR s.status = 'PENDING'          ORDER BY CASE s.status WHEN 'RUNNING' THEN 0 ELSE 1 END, s.id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items: Vec<QueueItem> = Vec::with_capacity(rows.len());
+    let mut testing = 0i64;
+    let mut queued = 0i64;
+    for r in rows {
+        let status: String = r.try_get("status")?;
+        let kind = if status == "RUNNING" {
+            testing += 1;
+            "testing"
+        } else {
+            queued += 1;
+            "queued"
+        };
+        items.push(QueueItem {
+            kind,
+            submission_id: r.try_get("id")?,
+            user_id: r.try_get("user_id")?,
+            username: r.try_get("username")?,
+            task_code: r.try_get("code")?,
+            done: r.try_get("progress_done")?,
+            total: r.try_get("progress_total")?,
+        });
+    }
+    Ok(Json(serde_json::json!({
+        "items": items,
+        "testing": testing,
+        "queued": queued,
+    })))
 }
 
 pub async fn ws_ranking(

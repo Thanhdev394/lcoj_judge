@@ -773,4 +773,88 @@ print("giai bang: cell ac score=%.2f" % cell["score"])
 rm -f "$STUDENT2_JAR"
 log "unfreeze OK: cong khai hien that ket qua ngay"
 
+# ---------------------------------------------------------------------------
+# 22. Bang diem truc tiep: current_user_id + hang doi cham (ticker bar)
+# ---------------------------------------------------------------------------
+# Chua dang nhap: current_user_id null.
+anon=$(curl -sf "$BASE/api/ranking") || fail "ranking (khong dang nhap) that bai"
+echo "$anon" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert "current_user_id" in d, d.keys()
+assert d["current_user_id"] is None, d["current_user_id"]
+' || fail "current_user_id khong null khi chua dang nhap"
+
+# Dang nhap SV001: current_user_id khop voi phien.
+me_id=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/me" | json_get 'd["user_id"]') || fail "lay /api/me that bai"
+mine=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/ranking") || fail "ranking (dang nhap) that bai"
+echo "$mine" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["current_user_id"] == int(sys.argv[1]), (d["current_user_id"], sys.argv[1])
+' "$me_id" || fail "current_user_id khong khop phien dang nhap"
+log "current_user_id OK: null khi le, khop phien khi dang nhap"
+
+# Hang doi cham truc tiep: nop bai SLOW (python sleep) va bat queue trong luc chay.
+slow_payload=$(python3 -c 'print(__import__("json").dumps({
+    "code": "SLOW", "title": "Cham cham", "io_mode": "stdio",
+    "input_file": "SLOW.INP", "output_file": "SLOW.OUT",
+    "time_limit_ms": 4000, "memory_limit_kb": 262144, "max_score": 100,
+    "checker": "token"}))')
+slow_json=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$slow_payload" "$BASE/api/admin/tasks") || fail "tao bai SLOW that bai"
+slow_id=$(echo "$slow_json" | json_get 'd["id"]')
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d '{
+  "group": "sample", "input": "1\n", "output": "3\n"
+}' "$BASE/api/admin/tasks/$slow_id/testcases/manual" >/dev/null \
+  || fail "them test SLOW that bai"
+cat > "$WORK/slow.py" <<'PYCODE'
+import time
+time.sleep(6)
+print(3)
+PYCODE
+payload=$(python3 -c '
+import json, pathlib, sys
+print(json.dumps({"task_id": int(sys.argv[1]), "language": "python",
+                  "code": pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")}))' \
+  "$slow_id" "$WORK/slow.py")
+slow_sid=$(curl -sf -b "$STUDENT_JAR" -H 'Content-Type: application/json' \
+  -d "$payload" "$BASE/api/submit" | json_get 'd["id"]') || fail "nop bai SLOW that bai"
+
+# Bat queue trong luc dang cham (time limit 4000ms -> chay ~4s).
+found_testing=""
+for i in $(seq 1 40); do
+  q=$(curl -sf "$BASE/api/ranking/queue") || fail "lay queue that bai"
+  got=$(echo "$q" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert isinstance(d.get("items"), list), d
+assert "testing" in d and "queued" in d, d
+hit = [x for x in d["items"] if x["kind"] == "testing" and x["task_code"] == "SLOW"]
+if hit:
+    x = hit[0]
+    assert x["username"] and x["submission_id"] > 0, x
+    assert "done" in x and "total" in x, x
+    print("HIT")
+')
+  if [ "$got" = "HIT" ]; then found_testing="1"; break; fi
+  sleep 0.3
+done
+[ -n "$found_testing" ] || fail "queue khong bat duoc bai DANG cham (SLOW)"
+
+# Sau khi chay xong: hang doi khong con bai SLOW.
+for i in $(seq 1 60); do
+  st=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/submissions?task_id=$slow_id" | \
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(s["status"] for s in d if s["id"]==int(sys.argv[1])))' "$slow_sid")
+  case "$st" in PENDING | RUNNING) sleep 1 ;; *) break ;; esac
+done
+q=$(curl -sf "$BASE/api/ranking/queue") || fail "lay queue sau do that bai"
+echo "$q" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+left = [x for x in d["items"] if x["task_code"] == "SLOW"]
+assert not left, left
+' || fail "queue van thay bai SLOW sau khi cham xong"
+log "queue ticker OK: bat duoc bai DANG cham, sach sau khi xong"
+
 log "TOAN BO E2E PASS"
