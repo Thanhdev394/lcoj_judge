@@ -75,6 +75,12 @@ pub enum Shape {
     Tree { weighted: bool },
     /// Dong 1: n m [extras...], sau do m canh (u v [w]).
     Graph { weighted: bool, extras: Vec<i64> },
+    /// Sample rong hoan toan - bai khong co du lieu vao (vi du Hello World).
+    Empty,
+    /// Mot dong, mot so nguyen duy nhat N.
+    Single,
+    /// Mot dong, K so nguyen (vi du bai "A B").
+    Line { width: usize },
 }
 
 impl Shape {
@@ -85,6 +91,9 @@ impl Shape {
             Shape::Matrix => "matrix",
             Shape::Tree { .. } => "tree",
             Shape::Graph { .. } => "graph",
+            Shape::Empty => "empty",
+            Shape::Single => "single",
+            Shape::Line { .. } => "line",
         }
     }
 }
@@ -200,16 +209,48 @@ fn detect_multi(lines: &[Vec<i64>]) -> Option<Shape> {
     Some(Shape::Multi { extras, sample_n })
 }
 
+fn detect_line(lines: &[Vec<i64>]) -> Option<Shape> {
+    if lines.len() == 1 && lines[0].len() >= 2 {
+        Some(Shape::Line { width: lines[0].len() })
+    } else {
+        None
+    }
+}
+
+fn detect_single(lines: &[Vec<i64>]) -> Option<Shape> {
+    if lines.len() == 1 && lines[0].len() == 1 {
+        Some(Shape::Single)
+    } else {
+        None
+    }
+}
+
 pub fn analyze(sample: &str, hint: &str) -> Result<Shape, String> {
+    let hint = hint.trim().to_ascii_lowercase();
+    // Sample rong: bai khong co du lieu vao (Hello World, in chuoi...).
+    if sample.trim().is_empty() {
+        return match hint.as_str() {
+            "" | "auto" | "empty" => Ok(Shape::Empty),
+            other => Err(format!(
+                "sample_inp is empty but structure_hint = '{other}' (use 'empty' or 'auto')"
+            )),
+        };
+    }
     let lines = parse_lines(sample)
         .ok_or_else(|| "sample_inp must contain only integers to be analysed automatically".to_string())?;
-    let hint = hint.trim().to_ascii_lowercase();
     let found = match hint.as_str() {
         "" | "auto" => detect_matrix(&lines)
             .or_else(|| detect_array(&lines))
             .or_else(|| detect_tree(&lines))
             .or_else(|| detect_graph(&lines))
-            .or_else(|| detect_multi(&lines)),
+            .or_else(|| detect_multi(&lines))
+            .or_else(|| detect_line(&lines))
+            .or_else(|| detect_single(&lines)),
+        "empty" => {
+            return Err("structure_hint 'empty' requires sample_inp to be empty".into());
+        }
+        "single" => detect_single(&lines),
+        "line" => detect_line(&lines),
         "array" => detect_array(&lines),
         "matrix" => detect_matrix(&lines),
         "tree" => detect_tree(&lines),
@@ -219,7 +260,7 @@ pub fn analyze(sample: &str, hint: &str) -> Result<Shape, String> {
     };
     found.ok_or_else(|| {
         format!(
-            "cannot recognise the structure of sample_inp (hint = '{hint}'). Supported: array, matrix, tree, graph, multi_test"
+            "cannot recognise the structure of sample_inp (hint = '{hint}'). Supported: empty, single, line, array, matrix, tree, graph, multi_test"
         )
     })
 }
@@ -457,6 +498,16 @@ fn render(shape: &Shape, sp: &Spec, ctx: &Ctx, rng: &mut StdRng) -> String {
         Shape::Matrix => render_matrix(rng, ctx, sp, &mut out),
         Shape::Tree { weighted } => render_tree(rng, ctx, *weighted, sp, &mut out),
         Shape::Graph { weighted, extras } => render_graph(rng, ctx, *weighted, extras, sp, &mut out),
+        Shape::Empty => {}
+        Shape::Single => {
+            let v = gen_values(rng, 1, sp.mode, ctx)[0];
+            let _ = writeln!(out, "{v}");
+        }
+        Shape::Line { width } => {
+            let v = gen_values(rng, (*width).max(1), sp.mode, ctx);
+            out.push_str(&join(&v));
+            out.push('\n');
+        }
     }
     out
 }
@@ -517,6 +568,36 @@ fn corner_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
             v.push(spec("complete K5", 5, 10, 1, VMode::Random, Topo::Random));
             v.push(spec("random N = 8", 8, 12, 1, VMode::Small, Topo::Random));
         }
+        Shape::Empty => {}
+        Shape::Single => {
+            if zero_ok {
+                v.push(spec("zero", 1, 0, 1, VMode::Zeros, Topo::Random));
+            }
+            if neg_ok {
+                v.push(spec("negative", 1, 0, 1, VMode::Negatives, Topo::Random));
+            }
+            v.push(spec("small value", 1, 0, 1, VMode::Small, Topo::Random));
+            v.push(spec("value = 2", 1, 0, 1, VMode::Boundary(2), Topo::Random));
+            v.push(spec("value = 1", 1, 0, 1, VMode::Boundary(1), Topo::Random));
+            v.push(spec("upper bound", 1, 0, 1, VMode::Boundary(ctx.hi), Topo::Random));
+            v.push(spec("lower bound", 1, 0, 1, VMode::Boundary(ctx.lo), Topo::Random));
+            v.push(spec("random", 1, 0, 1, VMode::Random, Topo::Random));
+        }
+        Shape::Line { width } => {
+            let k = (*width).max(1);
+            if zero_ok {
+                v.push(spec("all zeros", k, 0, 1, VMode::Zeros, Topo::Random));
+            }
+            if neg_ok {
+                v.push(spec("all negative", k, 0, 1, VMode::Negatives, Topo::Random));
+            }
+            v.push(spec("ascending", k, 0, 1, VMode::Ascending, Topo::Random));
+            v.push(spec("descending", k, 0, 1, VMode::Descending, Topo::Random));
+            v.push(spec("all equal", k, 0, 1, VMode::Equal, Topo::Random));
+            v.push(spec("all at upper bound", k, 0, 1, VMode::Boundary(ctx.hi), Topo::Random));
+            v.push(spec("min/max alternating", k, 0, 1, VMode::AltMinMax, Topo::Random));
+            v.push(spec("small values", k, 0, 1, VMode::Small, Topo::Random));
+        }
     }
     v
 }
@@ -562,6 +643,18 @@ fn overflow_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
                 v.push(spec(l, n, n, 1, *m, topos[i % 3]));
             }
         }
+        Shape::Empty => {}
+        Shape::Single => {
+            for (l, m) in &modes {
+                v.push(spec(l, 1, 0, 1, *m, Topo::Random));
+            }
+        }
+        Shape::Line { width } => {
+            let k = (*width).max(1);
+            for (l, m) in &modes {
+                v.push(spec(l, k, 0, 1, *m, Topo::Random));
+            }
+        }
     }
     v
 }
@@ -601,12 +694,34 @@ fn stress_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
             v.push(spec("max N star graph", n, n, 1, VMode::Random, Topo::Star));
             v.push(spec("half N, max M graph", (n / 2).max(2), n, 1, VMode::Random, Topo::Random));
         }
+        Shape::Empty => {}
+        Shape::Single => {
+            v.push(spec("random full range", 1, 0, 1, VMode::Random, Topo::Random));
+            v.push(spec("value = max_val", 1, 0, 1, VMode::Boundary(ctx.hi), Topo::Random));
+            v.push(spec("near max_val", 1, 0, 1, VMode::NearMax, Topo::Random));
+        }
+        Shape::Line { width } => {
+            let k = (*width).max(1);
+            v.push(spec("random full range", k, 0, 1, VMode::Random, Topo::Random));
+            v.push(spec("all max_val", k, 0, 1, VMode::Boundary(ctx.hi), Topo::Random));
+            v.push(spec("near max_val", k, 0, 1, VMode::NearMax, Topo::Random));
+            v.push(spec("alternating min/max", k, 0, 1, VMode::AltMinMax, Topo::Random));
+        }
     }
     v
 }
 
+/// Chia tong so test thanh 3 tang con (sample luon dem 1):
+///   1  -> chi sample;
+///   2-3 -> sample + corner;
+///   >=4 -> du 4 tang (sample, corner, overflow, stress).
 pub fn split_counts(total: usize) -> (usize, usize, usize) {
-    let total = total.max(4);
+    if total <= 1 {
+        return (0, 0, 0);
+    }
+    if total <= 3 {
+        return (total - 1, 0, 0);
+    }
     let corner = (((total as f64) * 0.25).round() as usize).max(1);
     let overflow = (((total as f64) * 0.25).round() as usize).max(1);
     let stress = total.saturating_sub(1 + corner + overflow).max(1);
@@ -670,11 +785,14 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
     if p.max_val < 1 {
         return Err("max_val must be at least 1".into());
     }
+    if p.num_tests < 1 {
+        return Err("num_tests must be at least 1".into());
+    }
     let lo = p.min_val.unwrap_or_else(|| derive_min_val(&p.sample_inp, p.max_val));
     if lo > p.max_val {
         return Err("min_val must not exceed max_val".into());
     }
-    let total = p.num_tests.clamp(4, 200);
+    let total = p.num_tests.clamp(1, 200);
 
     let dir = tempfile::Builder::new()
         .prefix("lcoj-gen-")
@@ -692,6 +810,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
         p.sample_inp.clone().into_bytes(),
         REF_TIME_LIMIT_MS,
         REF_MEMORY_LIMIT_KB,
+        cfg.judge.max_output_bytes,
         dir.path().join("sample"),
     )
     .await?;
@@ -716,6 +835,10 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
     let ctx = Ctx { lo, hi: p.max_val, max_n: p.max_n as usize };
     let mut rng = StdRng::seed_from_u64(SEED);
     let inputs = build_inputs(&shape, &ctx, total, &mut rng);
+    let mut warnings = Vec::new();
+    if matches!(shape, Shape::Empty) {
+        warnings.push("sample_inp is empty: every generated test reuses the empty input".into());
+    }
 
     let mut tests = vec![GeneratedTest {
         idx: 1,
@@ -724,7 +847,6 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
         input: p.sample_inp.clone().into_bytes(),
         output: sample_run.output.clone(),
     }];
-    let mut warnings = Vec::new();
 
     // Buoc 3: chay code chuan tren tung test de thu output.
     for (group, label, text) in inputs {
@@ -739,6 +861,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
             text.clone().into_bytes(),
             REF_TIME_LIMIT_MS,
             REF_MEMORY_LIMIT_KB,
+            cfg.judge.max_output_bytes,
             case_dir,
         )
         .await?;
@@ -758,7 +881,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
             output: run.output,
         });
     }
-    if tests.len() < 2 {
+    if tests.is_empty() {
         return Err(format!("no generated test was accepted by the reference code. {}", warnings.join(" | ")));
     }
     Ok(TestGenReport { shape: shape.name().to_string(), tests, warnings })
@@ -785,6 +908,72 @@ mod tests {
             let (c, o, s) = split_counts(total);
             assert_eq!(1 + c + o + s, total);
         }
+    }
+
+    #[test]
+    fn detects_simple_shapes() {
+        // empty: sample rong hoan toan.
+        assert!(matches!(analyze("", "auto"), Ok(Shape::Empty)));
+        assert!(matches!(analyze("  \n\n", "auto"), Ok(Shape::Empty)));
+        assert!(matches!(analyze("", "empty"), Ok(Shape::Empty)));
+        // single: 1 dong, 1 so.
+        assert!(matches!(analyze("5\n", "auto"), Ok(Shape::Single)));
+        assert!(matches!(analyze("1000000000", "single"), Ok(Shape::Single)));
+        // line: 1 dong, K so (K >= 2).
+        assert!(matches!(analyze("1 2 3\n", "auto"), Ok(Shape::Line { width: 3 })));
+        assert!(matches!(analyze("7 9", "line"), Ok(Shape::Line { width: 2 })));
+        // hint khong khop voi du lieu van bao loi ro rang.
+        assert!(analyze("5\n", "empty").is_err());
+        assert!(analyze("", "array").is_err());
+    }
+
+    #[test]
+    fn split_counts_small_totals() {
+        // 1 test -> chi sample; 2-3 -> sample + corner; >=4 -> du 4 tang.
+        assert_eq!(split_counts(1), (0, 0, 0));
+        assert_eq!(split_counts(2), (1, 0, 0));
+        assert_eq!(split_counts(3), (2, 0, 0));
+        let (c, o, s) = split_counts(4);
+        assert_eq!(1 + c + o + s, 4);
+        assert!(c >= 1 && o >= 1 && s >= 1);
+    }
+
+    #[test]
+    fn builds_simple_shape_inputs() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let ctx = Ctx { lo: 1, hi: 1_000_000_000, max_n: 100 };
+        // empty: khong sinh gi them, chi giu sample.
+        let empty = analyze("", "auto").unwrap();
+        assert!(build_inputs(&empty, &ctx, 5, &mut rng).is_empty());
+        // single: moi test chi co 1 so.
+        let single = analyze("5\n", "auto").unwrap();
+        let v = build_inputs(&single, &ctx, 3, &mut rng);
+        assert_eq!(v.len(), 2, "3 test = sample + 2 corner");
+        for (_, _, text) in &v {
+            assert_eq!(text.trim().split_whitespace().count(), 1, "single must have 1 value: {text:?}");
+        }
+        // line: moi test co dung K so.
+        let line = analyze("1 2 3\n", "auto").unwrap();
+        let v2 = build_inputs(&line, &ctx, 4, &mut rng);
+        assert_eq!(v2.len(), 3, "4 test = sample + 3 inputs");
+        for (_, _, text) in &v2 {
+            assert_eq!(text.trim().split_whitespace().count(), 3, "line must have 3 values: {text:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn generates_single_test_when_num_tests_is_one() {
+        let cfg = Config::default();
+        let mut p = params(SUM_CPP);
+        p.num_tests = 1;
+        let report = generate(&cfg, &task_io("stdio"), &p).await.expect("generation with 1 test");
+        assert_eq!(report.tests.len(), 1);
+        assert_eq!(report.tests[0].group, "sample");
+        let mut p2 = params(SUM_CPP);
+        p2.num_tests = 3;
+        let report2 = generate(&cfg, &task_io("stdio"), &p2).await.expect("generation with 3 tests");
+        assert_eq!(report2.tests.len(), 3);
+        assert!(report2.tests.iter().all(|t| t.group == "sample" || t.group == "corner"));
     }
 
     #[test]

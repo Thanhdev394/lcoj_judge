@@ -35,11 +35,46 @@ fn empty_cell() -> BoardCell {
         total: 0,
         first: false,
         minutes: 0,
+        frozen_tries: 0,
+    }
+}
+
+/// Moc dong bang ICPC: submission sau thoi diem nay bi an tren bang cong khai.
+/// is_frozen: 0 = auto (con <= freeze_minutes truoc ket thuc), 1 = Admin bat (tu freeze_at), 2 = tat.
+pub fn freeze_boundary(contest: &Contest) -> Option<i64> {
+    match contest.is_frozen {
+        2 => None,
+        1 => contest.freeze_at,
+        _ => {
+            if contest.freeze_minutes > 0 {
+                contest.end_ts.map(|e| e - contest.freeze_minutes * 60)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn freeze_label(contest: &Contest) -> String {
+    if freeze_boundary(contest).is_none() {
+        return String::new();
+    }
+    if contest.is_frozen == 1 {
+        "BANG DIEM DANG DONG BANG - ADMIN".to_string()
+    } else {
+        format!("BANG DIEM DANG DONG BANG - {} phut cuoi", contest.freeze_minutes)
     }
 }
 
 /// Tinh bang diem: moi thi sinh x moi bai, xep hang theo tong diem, hoa theo thoi gian, danh dau Top K.
-pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Result<Board, sqlx::Error> {
+pub async fn compute_board(
+    pool: &SqlitePool,
+    contest: Contest,
+    k: i64,
+    show_frozen: bool,
+) -> Result<Board, sqlx::Error> {
+    // show_frozen = true (admin ?judge=1): xem that ket qua trong ky dong bang.
+    let boundary = if show_frozen { None } else { freeze_boundary(&contest) };
     let tasks: Vec<(i64, String, String, f64)> =
         sqlx::query_as("SELECT id, code, title, max_score FROM tasks WHERE contest_id=? ORDER BY position, id")
             .bind(contest.id)
@@ -62,6 +97,10 @@ pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Resul
     let mut pending_count = 0i64;
     for s in &subs {
         by_pair.entry((s.user_id, s.task_id)).or_default().push(s);
+        if boundary.map(|b| s.created_ts >= b).unwrap_or(false) {
+            // Nop tai/sau moc dong bang: khong tinh diem/thuong, khong doi hang.
+            continue;
+        }
         if s.status == "AC" {
             first_ac.entry(s.task_id).or_insert(s.user_id);
         }
@@ -81,14 +120,31 @@ pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Resul
                 cells.push(empty_cell());
                 continue;
             };
-            let pending = list.iter().rev().find(|s| is_pending(&s.status));
-            let judged: Vec<&Submission> = list
+            // Trong ky dong bang: chi tinh ket qua truoc moc; nop sau moc bi an.
+            let (pre, post): (Vec<&Submission>, Vec<&Submission>) = match boundary {
+                Some(b) => list
+                    .iter()
+                    .copied()
+                    .partition(|s| s.created_ts < b),
+                None => (list.clone(), Vec::new()),
+            };
+            let base: &Vec<&Submission> = if boundary.is_some() { &pre } else { list };
+            let pending = base.iter().rev().find(|s| is_pending(&s.status));
+            let judged: Vec<&Submission> = base
                 .iter()
                 .copied()
                 .filter(|s| !is_pending(&s.status) && s.status != "SE")
                 .collect();
             let mut cell = empty_cell();
             cell.tries = list.len() as i64;
+            cell.frozen_tries = post.len() as i64;
+            if boundary.is_some() && pre.is_empty() && !post.is_empty() {
+                // Cell phat sinh sau dong bang: hien "?" xanh duong, khong diem.
+                cell.state = "frozen".into();
+                cell.status = "?".into();
+                cells.push(cell);
+                continue;
+            }
             if let Some(best) = judged.iter().copied().fold(None::<&Submission>, |acc, s| match acc {
                 Some(b) if s.score <= b.score + 1e-9 => Some(b),
                 _ => Some(s),
@@ -164,6 +220,8 @@ pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Resul
         }
     }
 
+    let frozen = freeze_boundary(&contest).is_some();
+    let freeze_label = freeze_label(&contest);
     Ok(Board {
         contest,
         k,
@@ -176,6 +234,8 @@ pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Resul
         rows,
         pending_count,
         tie_warning,
+        frozen,
+        freeze_label,
     })
 }
 
@@ -183,25 +243,54 @@ pub async fn compute_board(pool: &SqlitePool, contest: Contest, k: i64) -> Resul
 pub struct RankQuery {
     pub contest_id: Option<i64>,
     pub k: Option<i64>,
+    /// `1` = che do Giam khao (admin): xem that ket qua trong ky dong bang.
+    pub judge: Option<String>,
 }
 
-pub async fn api_ranking(State(state): State<Shared>, Query(q): Query<RankQuery>) -> ApiResult<Json<Board>> {
+pub async fn api_ranking(
+    State(state): State<Shared>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<RankQuery>,
+) -> ApiResult<Json<Board>> {
     let contest = resolve_contest(&state.pool, q.contest_id).await?;
     let k = q.k.unwrap_or(contest.admit_k).max(0);
-    Ok(Json(compute_board(&state.pool, contest, k).await?))
+    // Chi admin moi xem that ket qua trong ky dong bang (?judge=1).
+    let show_frozen = q.judge.as_deref() == Some("1")
+        && super::auth::require_admin(&state, &headers).is_ok();
+    Ok(Json(compute_board(&state.pool, contest, k, show_frozen).await?))
 }
 
-pub async fn ws_ranking(ws: WebSocketUpgrade, State(state): State<Shared>) -> Response {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+pub async fn ws_ranking(
+    ws: WebSocketUpgrade,
+    State(state): State<Shared>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<RankQuery>,
+) -> Response {
+    let judge = q.judge.as_deref() == Some("1")
+        && super::auth::require_admin(&state, &headers).is_ok();
+    ws.on_upgrade(move |socket| handle_socket(socket, state, judge))
 }
 
-async fn handle_socket(mut socket: WebSocket, state: Shared) {
+async fn handle_socket(mut socket: WebSocket, state: Shared, judge: bool) {
     let mut rx = state.events.subscribe();
     loop {
         tokio::select! {
             msg = rx.recv() => match msg {
                 Ok(text) => {
-                    if socket.send(Message::Text(text)).await.is_err() {
+                    // Cong khai: che ket qua bi dong bang (admin ?judge=1 nhan ban that).
+                    let out = if !judge {
+                        match serde_json::from_str::<serde_json::Value>(&text) {
+                            Ok(mut v) if v.get("hidden").and_then(|h| h.as_bool()) == Some(true) => {
+                                v["status"] = serde_json::json!("?");
+                                v["score"] = serde_json::json!(0.0);
+                                v.to_string()
+                            }
+                            _ => text,
+                        }
+                    } else {
+                        text
+                    };
+                    if socket.send(Message::Text(out)).await.is_err() {
                         break;
                     }
                 }

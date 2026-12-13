@@ -51,7 +51,18 @@ mod tests {
 
     #[test]
     fn csv_has_bom_and_marks() {
-        let contest = Contest { id: 1, name: "c".into(), start_ts: None, end_ts: None, admit_k: 1, logo_url: String::new() };
+        let contest = Contest {
+            id: 1,
+            name: "c".into(),
+            start_ts: None,
+            end_ts: None,
+            admit_k: 1,
+            logo_url: String::new(),
+            enable_webcam: 0,
+            freeze_minutes: 0,
+            is_frozen: 0,
+            freeze_at: None,
+        };
         let cell = BoardCell {
             state: "ac".into(),
             status: "AC".into(),
@@ -61,6 +72,7 @@ mod tests {
             total: 0,
             first: true,
             minutes: 3,
+            frozen_tries: 0,
         };
         let mk = |rank, name: &str, tie| BoardRow {
             rank,
@@ -83,6 +95,8 @@ mod tests {
             rows: vec![mk(1, "A, B", true), mk(1, "C", true)],
             pending_count: 0,
             tie_warning: true,
+            frozen: false,
+            freeze_label: String::new(),
         };
         let bytes = build_csv(&board);
         assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);

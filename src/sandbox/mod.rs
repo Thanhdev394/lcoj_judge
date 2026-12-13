@@ -41,6 +41,8 @@ pub enum RunVerdict {
     TimeLimit,
     MemoryLimit,
     RuntimeError,
+    /// Output (stdout/.OUT) vuot qua gioi han cho phep - Output Limit Exceeded.
+    OutputLimit,
 }
 
 #[derive(Debug, Clone)]

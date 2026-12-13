@@ -1,341 +1,21 @@
 //! Luong judge chuan: bien dich -> nhan dien Auto-IO -> chay tung test -> ban WebSocket.
 
 pub mod checker;
+pub mod compiler;
+pub mod runner;
 pub mod testgen;
 
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+pub use compiler::*;
+pub use runner::*;
 
 use sqlx::Row;
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::mpsc;
 
-use crate::config::Config;
 use crate::models::{Task, WsEvent, TASK_COLS};
-use crate::sandbox::{self, RunSpec, RunVerdict};
+use crate::sandbox::RunVerdict;
 use crate::Shared;
 
 use checker::CheckerKind;
-
-const MAX_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
-
-// ---------------------------------------------------------------------------
-// Ngon ngu va chuong trinh da bien dich
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lang {
-    Cpp,
-    Python,
-}
-
-impl Lang {
-    pub fn parse(s: &str) -> Option<Lang> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "cpp" | "c++" | "cc" | "cxx" => Some(Lang::Cpp),
-            "python" | "py" | "python3" => Some(Lang::Python),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Lang::Cpp => "cpp",
-            Lang::Python => "python",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Program {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-}
-
-fn read_capped(path: &Path, cap: u64) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Ok(f) = std::fs::File::open(path) {
-        let _ = f.take(cap).read_to_end(&mut buf);
-    }
-    buf
-}
-
-fn truncate_text(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        s.to_string()
-    } else {
-        let cut: String = s.chars().take(max_chars).collect();
-        format!("{cut}\n...(truncated)")
-    }
-}
-
-/// Bien dich ma nguon trong `dir`. Loi tra ve la noi dung compile log.
-pub async fn compile(cfg: &Config, lang: Lang, source: &str, dir: &Path) -> Result<Program, String> {
-    let timeout = cfg.judge.compile_timeout_ms;
-    let (program, args, result_prog): (PathBuf, Vec<String>, Program) = match lang {
-        Lang::Cpp => {
-            let src = dir.join("main.cpp");
-            std::fs::write(&src, source).map_err(|e| format!("cannot write source: {e}"))?;
-            let exe = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
-            let mut args: Vec<String> = vec!["-O2".into(), "-std=c++17".into()];
-            if cfg!(windows) {
-                args.push("-static".into());
-                args.push("-Wl,--stack,268435456".into());
-            }
-            args.push("-o".into());
-            args.push(exe.to_string_lossy().into_owned());
-            args.push("main.cpp".into());
-            (
-                PathBuf::from(&cfg.tools.gpp),
-                args,
-                Program { program: exe, args: vec![] },
-            )
-        }
-        Lang::Python => {
-            let src = dir.join("main.py");
-            std::fs::write(&src, source).map_err(|e| format!("cannot write source: {e}"))?;
-            (
-                PathBuf::from(&cfg.tools.python),
-                vec!["-m".into(), "py_compile".into(), "main.py".into()],
-                Program { program: PathBuf::from(&cfg.tools.python), args: vec![src.to_string_lossy().into_owned()] },
-            )
-        }
-    };
-    let err_path = dir.join("compile_err.txt");
-    let spec = RunSpec {
-        program,
-        args,
-        cwd: dir.to_path_buf(),
-        stdin_path: None,
-        stdout_path: dir.join("compile_out.txt"),
-        stderr_path: err_path.clone(),
-        time_limit_ms: timeout,
-        wall_limit_ms: timeout + 2000,
-        memory_limit_kb: 0,
-    };
-    let outcome = sandbox::run(spec).await.map_err(|e| format!("cannot start compiler: {e}"))?;
-    let log = String::from_utf8_lossy(&read_capped(&err_path, 64 * 1024)).into_owned();
-    if outcome.verdict != RunVerdict::Ok {
-        let mut msg = truncate_text(&log, 8000);
-        if outcome.verdict == RunVerdict::TimeLimit {
-            msg.push_str("\ncompile time limit exceeded");
-        }
-        if msg.trim().is_empty() {
-            msg = format!("compiler exited with code {:?}", outcome.exit_code);
-        }
-        return Err(msg);
-    }
-    Ok(result_prog)
-}
-
-// ---------------------------------------------------------------------------
-// Nhan dien che do Nhap/Xuat (Auto / Stdio / File)
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-pub struct IoPlan {
-    pub use_files: bool,
-    pub input_file: String,
-    pub output_file: String,
-}
-
-impl IoPlan {
-    pub fn label(&self) -> &'static str {
-        if self.use_files {
-            "file"
-        } else {
-            "stdio"
-        }
-    }
-}
-
-fn safe_file_name(name: &str, fallback: &str) -> String {
-    let n = Path::new(name.trim())
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if n.is_empty() {
-        fallback.to_string()
-    } else {
-        n
-    }
-}
-
-/// Bo chu thich (va giu nguyen chuoi ky tu) de viec quet lenh mo tep khong bi danh lua boi code da comment.
-pub fn strip_comments(src: &str, lang: Lang) -> String {
-    let chars: Vec<char> = src.chars().collect();
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let next = chars.get(i + 1).copied();
-        match lang {
-            Lang::Cpp if c == '/' && next == Some('/') => {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-            }
-            Lang::Cpp if c == '/' && next == Some('*') => {
-                i += 2;
-                while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
-                    i += 1;
-                }
-                i += 2;
-                out.push(' ');
-            }
-            Lang::Python if c == '#' => {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-            }
-            _ if c == '"' || c == '\'' => {
-                let quote = c;
-                out.push(c);
-                i += 1;
-                while i < chars.len() {
-                    let d = chars[i];
-                    out.push(d);
-                    i += 1;
-                    if d == '\\' && i < chars.len() {
-                        out.push(chars[i]);
-                        i += 1;
-                    } else if d == quote || d == '\n' {
-                        break;
-                    }
-                }
-            }
-            _ => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-/// Ma nguon co lenh mo tep gan voi ten tep vao/ra hay khong.
-pub fn source_uses_files(source: &str, lang: Lang, input_file: &str, output_file: &str) -> bool {
-    let low = strip_comments(source, lang).to_ascii_lowercase();
-    const KEYWORDS: [&str; 7] = ["freopen", "ifstream", "ofstream", "fstream", "open(", "assign(", "fopen"];
-    if !KEYWORDS.iter().any(|k| low.contains(k)) {
-        return false;
-    }
-    [input_file, output_file]
-        .iter()
-        .filter(|n| !n.trim().is_empty())
-        .any(|n| low.contains(&n.trim().to_ascii_lowercase()))
-}
-
-pub fn resolve_io(mode: &str, input_file: &str, output_file: &str, source: &str, lang: Lang) -> IoPlan {
-    let input = safe_file_name(input_file, "INPUT.INP");
-    let output = safe_file_name(output_file, "OUTPUT.OUT");
-    let use_files = match mode {
-        "file" => true,
-        "stdio" => false,
-        _ => source_uses_files(source, lang, &input, &output),
-    };
-    IoPlan { use_files, input_file: input, output_file: output }
-}
-
-// ---------------------------------------------------------------------------
-// Chay mot test
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-pub struct CaseRun {
-    pub verdict: RunVerdict,
-    pub exit_code: Option<i32>,
-    pub signal: Option<i32>,
-    pub time_ms: u64,
-    pub memory_kb: u64,
-    pub output: Vec<u8>,
-    pub stderr: String,
-}
-
-fn execute_case_blocking(
-    prog: &Program,
-    io: &IoPlan,
-    input: &[u8],
-    time_limit_ms: u64,
-    memory_limit_kb: u64,
-    case_dir: &Path,
-) -> Result<CaseRun, String> {
-    std::fs::create_dir_all(case_dir).map_err(|e| format!("cannot create case dir: {e}"))?;
-    let stdout_path = case_dir.join("__stdout.txt");
-    let stderr_path = case_dir.join("__stderr.txt");
-    let stdin_path = if io.use_files {
-        std::fs::write(case_dir.join(&io.input_file), input).map_err(|e| format!("cannot write input file: {e}"))?;
-        None
-    } else {
-        let p = case_dir.join("__stdin.txt");
-        std::fs::write(&p, input).map_err(|e| format!("cannot write stdin file: {e}"))?;
-        Some(p)
-    };
-    let spec = RunSpec {
-        program: prog.program.clone(),
-        args: prog.args.clone(),
-        cwd: case_dir.to_path_buf(),
-        stdin_path,
-        stdout_path: stdout_path.clone(),
-        stderr_path: stderr_path.clone(),
-        time_limit_ms,
-        wall_limit_ms: time_limit_ms.saturating_mul(2).saturating_add(1000),
-        memory_limit_kb,
-    };
-    let outcome = sandbox::run_blocking(&spec).map_err(|e| format!("cannot run program: {e}"))?;
-    let mut output = Vec::new();
-    if io.use_files {
-        output = read_capped(&case_dir.join(&io.output_file), MAX_OUTPUT_BYTES);
-    }
-    if output.is_empty() {
-        output = read_capped(&stdout_path, MAX_OUTPUT_BYTES);
-    }
-    let stderr = truncate_text(&String::from_utf8_lossy(&read_capped(&stderr_path, 4096)), 300);
-    let _ = std::fs::remove_dir_all(case_dir);
-    // Chuong trinh bi tu choi cap phat bo nho thuong chet voi bad_alloc / MemoryError.
-    let mut verdict = outcome.verdict;
-    if verdict == RunVerdict::RuntimeError && memory_limit_kb > 0 {
-        let low = stderr.to_ascii_lowercase();
-        if low.contains("bad_alloc") || low.contains("memoryerror") || low.contains("cannot allocate memory") {
-            verdict = RunVerdict::MemoryLimit;
-        }
-    }
-    Ok(CaseRun {
-        verdict,
-        exit_code: outcome.exit_code,
-        signal: outcome.signal,
-        time_ms: outcome.time_ms,
-        memory_kb: outcome.memory_kb,
-        output,
-        stderr,
-    })
-}
-
-pub async fn execute_case(
-    prog: &Program,
-    io: &IoPlan,
-    input: Vec<u8>,
-    time_limit_ms: u64,
-    memory_limit_kb: u64,
-    case_dir: PathBuf,
-) -> Result<CaseRun, String> {
-    let prog = prog.clone();
-    let io = io.clone();
-    tokio::task::spawn_blocking(move || {
-        execute_case_blocking(&prog, &io, &input, time_limit_ms, memory_limit_kb, &case_dir)
-    })
-    .await
-    .map_err(|e| format!("join error: {e}"))?
-}
-
-pub fn verdict_code(v: RunVerdict) -> &'static str {
-    match v {
-        RunVerdict::Ok => "OK",
-        RunVerdict::TimeLimit => "TLE",
-        RunVerdict::MemoryLimit => "MLE",
-        RunVerdict::RuntimeError => "RTE",
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Hang doi cham bai
@@ -345,31 +25,110 @@ fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-pub fn broadcast(state: &Shared, id: i64, user_id: i64, task_id: i64, status: &str, score: f64, done: i64, total: i64) {
+pub async fn broadcast(
+    state: &Shared,
+    id: i64,
+    user_id: i64,
+    task_id: i64,
+    status: &str,
+    score: f64,
+    done: i64,
+    total: i64,
+) {
+    // Dang dong bang thi danh dau hidden - WebSocket cong khai se che ket qua.
+    let mut hidden = false;
+    if let Ok(row) =
+        sqlx::query("SELECT c.freeze_minutes, c.is_frozen, c.freeze_at, c.end_time FROM contests c JOIN tasks t ON t.contest_id=c.id WHERE t.id=?")
+            .bind(task_id)
+            .fetch_one(&state.pool)
+            .await
+    {
+        let freeze_minutes: i64 = row.try_get("freeze_minutes").unwrap_or(0);
+        let is_frozen: i64 = row.try_get("is_frozen").unwrap_or(0);
+        let freeze_at: Option<i64> = row.try_get("freeze_at").unwrap_or(None);
+        let end_time: Option<i64> = row.try_get("end_time").unwrap_or(None);
+        let boundary = match is_frozen {
+            2 => None,
+            1 => freeze_at,
+            _ => {
+                if freeze_minutes > 0 {
+                    end_time.map(|e| e - freeze_minutes * 60)
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(b) = boundary {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            hidden = now > b;
+        }
+    }
     let ev = WsEvent {
         kind: "submission",
         submission_id: id,
         user_id,
         task_id,
-        status: status.to_string(),
-        score,
+        status: if hidden { "?".to_string() } else { status.to_string() },
+        score: if hidden { 0.0 } else { score },
         done,
         total,
+        hidden,
     };
     if let Ok(text) = serde_json::to_string(&ev) {
         let _ = state.events.send(text);
     }
 }
 
+/// Thong ke may cham - doc tu tab "May cham (Judge)" cua Admin.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct JudgeStats {
+    pub workers: usize,
+    pub running: usize,
+    pub judged_total: u64,
+    pub time_sum_ms: u64,
+}
+
+/// Trang thai atom cua hang doi cham bai (chung voi AppState).
+#[derive(Debug, Default)]
+pub struct JudgeState {
+    pub workers: std::sync::atomic::AtomicUsize,
+    pub running: std::sync::atomic::AtomicUsize,
+    pub judged: std::sync::atomic::AtomicU64,
+    pub time_sum_ms: std::sync::atomic::AtomicU64,
+}
+
+impl JudgeState {
+    pub fn new(workers: usize) -> Self {
+        Self {
+            workers: std::sync::atomic::AtomicUsize::new(workers.max(1)),
+            ..Default::default()
+        }
+    }
+
+    pub fn stats(&self) -> JudgeStats {
+        JudgeStats {
+            workers: self.workers.load(std::sync::atomic::Ordering::SeqCst),
+            running: self.running.load(std::sync::atomic::Ordering::SeqCst),
+            judged_total: self.judged.load(std::sync::atomic::Ordering::SeqCst),
+            time_sum_ms: self.time_sum_ms.load(std::sync::atomic::Ordering::SeqCst),
+        }
+    }
+}
+
 pub async fn worker(state: Shared, mut rx: mpsc::UnboundedReceiver<i64>) {
-    let sem = Arc::new(Semaphore::new(state.cfg.judge.parallel.max(1)));
+    use std::sync::atomic::Ordering;
     while let Some(id) = rx.recv().await {
-        let permit = match sem.clone().acquire_owned().await {
-            Ok(p) => p,
-            Err(_) => break,
-        };
+        // Gioi han so bai cham dong thoi = judge_workers (mac dinh 1 de chay CPU chinh xac).
+        while state.judge.running.load(Ordering::SeqCst) >= state.judge.workers.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        state.judge.running.fetch_add(1, Ordering::SeqCst);
         let st = state.clone();
         tokio::spawn(async move {
+            let t0 = std::time::Instant::now();
             if let Err(e) = judge_submission(&st, id).await {
                 eprintln!("[judge] loi khi cham bai #{id}: {e:#}");
                 let _ = sqlx::query(
@@ -379,9 +138,13 @@ pub async fn worker(state: Shared, mut rx: mpsc::UnboundedReceiver<i64>) {
                 .bind(id)
                 .execute(&st.pool)
                 .await;
-                broadcast(&st, id, 0, 0, "SE", 0.0, 0, 0);
+                broadcast(&st, id, 0, 0, "SE", 0.0, 0, 0).await;
             }
-            drop(permit);
+            st.judge.running.fetch_sub(1, Ordering::SeqCst);
+            st.judge.judged.fetch_add(1, Ordering::SeqCst);
+            st.judge
+                .time_sum_ms
+                .fetch_add(t0.elapsed().as_millis() as u64, Ordering::SeqCst);
         });
     }
 }
@@ -432,14 +195,14 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         .bind(id)
         .execute(pool)
         .await?;
-    broadcast(state, id, user_id, task_id, "RUNNING", 0.0, 0, total);
+    broadcast(state, id, user_id, task_id, "RUNNING", 0.0, 0, total).await;
 
     if tests.is_empty() {
         sqlx::query("UPDATE submissions SET status='SE', compile_log='task has no testcases', judged_at=strftime('%s','now') WHERE id=?")
             .bind(id)
             .execute(pool)
             .await?;
-        broadcast(state, id, user_id, task_id, "SE", 0.0, 0, 0);
+        broadcast(state, id, user_id, task_id, "SE", 0.0, 0, 0).await;
         return Ok(());
     }
 
@@ -452,7 +215,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
                 .bind(id)
                 .execute(pool)
                 .await?;
-            broadcast(state, id, user_id, task_id, "CE", 0.0, 0, total);
+            broadcast(state, id, user_id, task_id, "CE", 0.0, 0, total).await;
             return Ok(());
         }
     };
@@ -462,8 +225,30 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
     let tl = task.time_limit_ms.max(1) as u64;
     let ml = task.memory_limit_kb.max(0) as u64;
 
+    // Custom Checker C++: bien dich mot lan, chay moi test qua checker.exe.
+    let use_custom = task.checker_lang == "cpp" && !task.checker_code.trim().is_empty();
+    let checker_prog = if use_custom {
+        match compiler::compile_checker(cfg, &task.checker_code, work.path()).await {
+            Ok(p) => Some(p),
+            Err(log) => {
+                let msg = format!("custom checker CE: {log}");
+                sqlx::query(
+                    "UPDATE submissions SET status='CE', score=0, compile_log=?, judged_at=strftime('%s','now') WHERE id=?",
+                )
+                .bind(&msg)
+                .bind(id)
+                .execute(pool)
+                .await?;
+                broadcast(state, id, user_id, task_id, "CE", 0.0, 0, total).await;
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+
     let total_weight: i64 = tests.iter().map(|t| t.3.max(0)).sum::<i64>().max(1);
-    let mut passed_weight = 0i64;
+    let mut passed_weight = 0f64;
     let mut verdicts: Vec<String> = Vec::new();
     let mut max_time = 0i64;
     let mut max_mem = 0i64;
@@ -477,28 +262,51 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         let expected: Vec<u8> = data.try_get("output_data")?;
 
         let case_dir = work.path().join(format!("t{idx}"));
-        let run = execute_case(&prog, &io, input, tl, ml, case_dir).await;
-        let (verdict, time_ms, mem_kb, message) = match run {
-            Err(e) => ("RTE".to_string(), 0i64, 0i64, e),
+        let run = execute_case(&prog, &io, input.clone(), tl, ml, cfg.judge.max_output_bytes, case_dir).await;
+        let (verdict, time_ms, mem_kb, message, points) = match run {
+            Err(e) => ("RTE".to_string(), 0i64, 0i64, e, 0f64),
             Ok(r) => match r.verdict {
-                RunVerdict::Ok => match checker::check(kind, task.float_eps, &expected, &r.output) {
-                    Ok(()) => ("AC".to_string(), r.time_ms as i64, r.memory_kb as i64, String::new()),
-                    Err(m) => ("WA".to_string(), r.time_ms as i64, r.memory_kb as i64, m),
-                },
+                RunVerdict::Ok => {
+                    let (v, pts, m) = if let Some(cp) = &checker_prog {
+                        let chk_dir = work.path().join(format!("chk{idx}"));
+                        match checker::run_custom_checker(cfg, cp, &chk_dir, &input, &r.output, &expected)
+                            .await
+                        {
+                            Ok(checker::CheckerVerdict::Accept { points, message }) => ("AC", points, message),
+                            Ok(checker::CheckerVerdict::Wa(m)) => ("WA", 0f64, m),
+                            Ok(checker::CheckerVerdict::Je(m)) => ("JE", 0f64, m),
+                            Err(m) => ("JE", 0f64, m),
+                        }
+                    } else {
+                        match checker::check(kind, task.float_eps, &expected, &r.output) {
+                            Ok(()) => ("AC", 1f64, String::new()),
+                            Err(m) => ("WA", 0f64, m),
+                        }
+                    };
+                    (v.to_string(), r.time_ms as i64, r.memory_kb as i64, m, pts)
+                }
                 RunVerdict::RuntimeError => (
                     "RTE".to_string(),
                     r.time_ms as i64,
                     r.memory_kb as i64,
                     format!("exit code {:?}, signal {:?}. {}", r.exit_code, r.signal, r.stderr),
+                    0f64,
                 ),
-                other => (verdict_code(other).to_string(), r.time_ms as i64, r.memory_kb as i64, String::new()),
+                other => (
+                    verdict_code(other).to_string(),
+                    r.time_ms as i64,
+                    r.memory_kb as i64,
+                    String::new(),
+                    0f64,
+                ),
             },
         };
         max_time = max_time.max(time_ms);
         max_mem = max_mem.max(mem_kb);
+        let weight_f = (*weight).max(0) as f64;
         let test_score = if verdict == "AC" {
-            passed_weight += (*weight).max(0);
-            task.max_score * (*weight).max(0) as f64 / total_weight as f64
+            passed_weight += weight_f * points.clamp(0.0, 1.0);
+            task.max_score * weight_f * points.clamp(0.0, 1.0) / total_weight as f64
         } else {
             0.0
         };
@@ -521,17 +329,17 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         .await?;
 
         let done = n as i64 + 1;
-        let running_score = round2(task.max_score * passed_weight as f64 / total_weight as f64);
+        let running_score = round2(task.max_score * passed_weight / total_weight as f64);
         sqlx::query("UPDATE submissions SET progress_done=?, score=? WHERE id=?")
             .bind(done)
             .bind(running_score)
             .bind(id)
             .execute(pool)
             .await?;
-        broadcast(state, id, user_id, task_id, "RUNNING", running_score, done, total);
+        broadcast(state, id, user_id, task_id, "RUNNING", running_score, done, total).await;
     }
 
-    let score = round2(task.max_score * passed_weight as f64 / total_weight as f64);
+    let score = round2(task.max_score * passed_weight / total_weight as f64);
     let status = if score >= task.max_score - 1e-9 && verdicts.iter().all(|v| v == "AC") {
         "AC".to_string()
     } else if score > 0.0 {
@@ -551,13 +359,14 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .execute(pool)
     .await?;
-    broadcast(state, id, user_id, task_id, &status, score, total, total);
+    broadcast(state, id, user_id, task_id, &status, score, total, total).await;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
 
     #[test]
     fn auto_detects_file_io() {
@@ -591,7 +400,9 @@ int main(){ freopen("BAI1.INP","r",stdin); freopen("BAI1.OUT","w",stdout); retur
         let dir = tempfile::tempdir().unwrap();
         let prog = compile(&cfg, Lang::Cpp, code, dir.path()).await.expect("compile");
         let io = resolve_io("stdio", "A.INP", "A.OUT", code, Lang::Cpp);
-        execute_case(&prog, &io, b"1\n".to_vec(), tl, ml, dir.path().join("t1")).await.unwrap()
+        execute_case(&prog, &io, b"1\n".to_vec(), tl, ml, cfg.judge.max_output_bytes, dir.path().join("t1"))
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
@@ -616,5 +427,106 @@ int main(){ freopen("BAI1.INP","r",stdin); freopen("BAI1.OUT","w",stdout); retur
 
         let ce = compile(&Config::default(), Lang::Cpp, "int main(){ nope }", tempfile::tempdir().unwrap().path()).await;
         assert!(ce.is_err());
+    }
+
+    #[test]
+    fn cpp_stack_flag_512mb_on_windows() {
+        // Chong RTE doi nguon sau N >= 2e5: -Wl,--stack,536870912 (512 MB).
+        let w = compiler::cpp_link_args(true);
+        assert!(w.contains(&"-Wl,--stack,536870912".to_string()), "thieu cua so stack: {w:?}");
+        assert!(w.contains(&"-static".to_string()));
+        // Khong truyen cua so nay tren Linux (dung rlimit).
+        let l = compiler::cpp_link_args(false);
+        assert!(l.is_empty(), "Linux khong can stack flag: {l:?}");
+    }
+
+    #[tokio::test]
+    async fn output_limit_exceeded_when_stdout_over_cap() {
+        // In ~3 MB, gioi han 1 MB -> OLE thay vi nap vao RAM.
+        let cfg = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let code = "#include <string>\n#include <cstdio>\nint main(){ std::string s(1048576,'x'); for(int i=0;i<3;i++) puts(s.c_str()); }";
+        let prog = compile(&cfg, Lang::Cpp, code, dir.path()).await.expect("compile");
+        let io = resolve_io("stdio", "A.INP", "A.OUT", code, Lang::Cpp);
+        let run = execute_case(
+            &prog,
+            &io,
+            b"".to_vec(),
+            5000,
+            262_144,
+            1024 * 1024,
+            dir.path().join("ole"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(run.verdict, RunVerdict::OutputLimit);
+        assert_eq!(verdict_code(run.verdict), "OLE");
+        // Doc bi cat tai 1MB - khong nap 3MB vao RAM.
+        assert!(run.output.len() <= 1024 * 1024);
+    }
+
+    #[tokio::test]
+    async fn deep_recursion_pipeline_ok() {
+        // De quy sau (N = 100000): pipeline khong bi crash. Windows dung cua so
+        // -Wl,--stack,536870912 (512 MB) de chong RTE voi N >= 2e5 - xem cpp_link_args.
+        let cfg = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let code = "#include <cstdio>\n__attribute__((noinline)) static long long f(long long n){ return n==0?0:f(n-1)+1; }\nint main(){ long long r=f(100000); printf(\"%lld\\n\", r); }";
+        let prog = compile(&cfg, Lang::Cpp, code, dir.path()).await.expect("compile");
+        let io = resolve_io("stdio", "A.INP", "A.OUT", code, Lang::Cpp);
+        let run = execute_case(&prog, &io, b"".to_vec(), 5000, 262_144, cfg.judge.max_output_bytes, dir.path().join("deep"))
+            .await
+            .unwrap();
+        assert_eq!(run.verdict, RunVerdict::Ok, "stderr: {}", run.stderr);
+        assert_eq!(String::from_utf8_lossy(&run.output).trim(), "100000");
+    }
+
+    #[tokio::test]
+    async fn compile_checker_with_testlib() {
+        let cfg = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let src = "#include \"testlib.h\"\nint main(int argc, char** argv){ registerTestlibCmd(argc, argv); if (ans.readLong() == ouf.readLong()) quitp(1.0); quitf(1, \"wrong\"); }";
+        let prog = compiler::compile_checker(&cfg, src, dir.path()).await.expect("checker compile");
+        assert!(prog.program.exists(), "checker binary phai ton tai");
+        // testlib.h da duoc ghi ra thu moc bien dich.
+        assert!(dir.path().join("testlib.h").exists());
+    }
+
+    #[test]
+    fn freeze_boundary_modes() {
+        use crate::models::Contest;
+        use crate::routes::ranking::freeze_boundary;
+        let base = Contest {
+            id: 1,
+            name: "t".into(),
+            start_ts: Some(1000),
+            end_ts: Some(7000),
+            admit_k: 0,
+            logo_url: String::new(),
+            enable_webcam: 0,
+            freeze_minutes: 60,
+            is_frozen: 0,
+            freeze_at: None,
+        };
+        // Auto: boundary = end - freeze_minutes*60.
+        assert_eq!(freeze_boundary(&base), Some(7000 - 3600));
+        // Admin bat buoc: dung freeze_at.
+        let mut forced = base.clone();
+        forced.is_frozen = 1;
+        forced.freeze_at = Some(5000);
+        assert_eq!(freeze_boundary(&forced), Some(5000));
+        // Tat dong bang.
+        let mut off = base.clone();
+        off.is_frozen = 2;
+        assert_eq!(freeze_boundary(&off), None);
+        // Khong set phut dong bang.
+        let mut nofreeze = base.clone();
+        nofreeze.freeze_minutes = 0;
+        assert_eq!(freeze_boundary(&nofreeze), None);
+        // Admin bat ma chua co thoi diem -> chua dong bang.
+        let mut notyet = base.clone();
+        notyet.is_frozen = 1;
+        notyet.freeze_at = None;
+        assert_eq!(freeze_boundary(&notyet), None);
     }
 }

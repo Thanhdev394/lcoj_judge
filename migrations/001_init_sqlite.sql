@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS contests (
   end_time INTEGER,
   admit_k INTEGER NOT NULL DEFAULT 0,
   logo_url TEXT NOT NULL DEFAULT '',
+  enable_webcam INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 );
 
@@ -36,6 +37,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   title TEXT NOT NULL DEFAULT '',
   statement_text TEXT,
   statement_pdf BLOB,
+  input_spec TEXT,
+  output_spec TEXT,
+  note_text TEXT,
+  sample_input TEXT,
+  sample_output TEXT,
   time_limit_ms INTEGER NOT NULL DEFAULT 1000,
   memory_limit_kb INTEGER NOT NULL DEFAULT 262144,
   max_score REAL NOT NULL DEFAULT 100,
@@ -49,6 +55,16 @@ CREATE TABLE IF NOT EXISTS tasks (
   reference_code TEXT,
   created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
   UNIQUE (contest_id, code)
+);
+
+-- De bai dinh kem nhieu trang: PDF (1 trang application/pdf) hoac nhieu anh
+-- (image/png|jpeg|webp theo thu tu trang). page_no bat dau tu 0.
+CREATE TABLE IF NOT EXISTS task_statement_pages (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  page_no INTEGER NOT NULL,
+  content_type TEXT NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (task_id, page_no)
 );
 
 CREATE TABLE IF NOT EXISTS testcases (

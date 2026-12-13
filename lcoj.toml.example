@@ -18,12 +18,15 @@ gpp = "g++"
 python = "python3"
 
 [judge]
-# So bai cham song song toi da (1 = cham tuan tu).
-parallel = 2
+# So bai cham dong thoi (judge_workers). Mac dinh 1 de thoi gian chay CPU chinh xac;
+# Admin co the chinh lai tai tab "May cham (Judge)".
+judge_workers = 1
 # Thoi gian toi da cho moi lan bien dich (ms).
 compile_timeout_ms = 60000
 # Thu muc lam viec tam (de trong = thu muc tam cua he dieu hanh).
 work_dir = ""
+# Gioi han output cua thi sinh (byte); vuot qua thi danh OLE (mac dinh 64 MB).
+max_output_bytes = 67108864
 
 [proctor]
 # Gioi han moi anh vi pham (byte) va tong dung luong luu tru (byte).

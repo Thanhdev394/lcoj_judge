@@ -3,7 +3,7 @@
 
 use anyhow::Context;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Executor, SqlitePool};
+use sqlx::{Executor, Row, SqlitePool};
 use std::str::FromStr;
 
 use crate::config::DatabaseConfig;
@@ -58,10 +58,40 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<SqlitePool> {
             .await
             .with_context(|| format!("migration loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
+    ensure_columns(&pool).await?;
 
     println!("[db] su dung SQLite nhung: {url}");
     seed(&pool).await?;
     Ok(pool)
+}
+
+/// Them cot moi vao lcoj.db da co (migrate an toan, chi chay khi cot con thieu).
+/// Ten bang/cot la hang so ben trong code nen dung format! khong co rui ro SQL injection.
+async fn ensure_columns(pool: &SqlitePool) -> anyhow::Result<()> {
+    // (bang, cot, lenh ALTER) - moi dong se duoc chay neu PRAGMA table_info thieu cot.
+    let wanted: &[(&str, &str, &str)] = &[
+        ("contests", "enable_webcam", "ALTER TABLE contests ADD COLUMN enable_webcam INTEGER NOT NULL DEFAULT 0"),
+        ("tasks", "input_spec", "ALTER TABLE tasks ADD COLUMN input_spec TEXT"),
+        ("tasks", "checker_code", "ALTER TABLE tasks ADD COLUMN checker_code TEXT NOT NULL DEFAULT ''"),
+        ("tasks", "checker_lang", "ALTER TABLE tasks ADD COLUMN checker_lang TEXT DEFAULT 'diff'"),
+        ("contests", "freeze_minutes", "ALTER TABLE contests ADD COLUMN freeze_minutes INTEGER NOT NULL DEFAULT 0"),
+        ("contests", "is_frozen", "ALTER TABLE contests ADD COLUMN is_frozen INTEGER NOT NULL DEFAULT 0"),
+        ("contests", "freeze_at", "ALTER TABLE contests ADD COLUMN freeze_at INTEGER"),
+        ("tasks", "output_spec", "ALTER TABLE tasks ADD COLUMN output_spec TEXT"),
+        ("tasks", "note_text", "ALTER TABLE tasks ADD COLUMN note_text TEXT"),
+        ("tasks", "sample_input", "ALTER TABLE tasks ADD COLUMN sample_input TEXT"),
+        ("tasks", "sample_output", "ALTER TABLE tasks ADD COLUMN sample_output TEXT"),
+    ];
+    for (table, column, alter) in wanted {
+        let pragma = format!("PRAGMA table_info({table})");
+        let rows = sqlx::query(&pragma).fetch_all(pool).await?;
+        let has = rows.iter().any(|r| r.try_get::<String, _>("name").map(|s| s == *column).unwrap_or(false));
+        if !has {
+            sqlx::query(alter).execute(pool).await.with_context(|| format!("them cot {table}.{column} that bai"))?;
+            println!("[db] da them cot {table}.{column}");
+        }
+    }
+    Ok(())
 }
 
 async fn seed(pool: &SqlitePool) -> anyhow::Result<()> {

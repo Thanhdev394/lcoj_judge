@@ -105,7 +105,20 @@ pub async fn list_tasks(
     Ok(Json(json!({ "contest": c, "server_now": now, "started": true, "tasks": list })))
 }
 
-pub async fn statement(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Response> {
+#[derive(Deserialize)]
+pub struct StatementQuery {
+    /// So trang (bat dau tu 0). Mac dinh 0; PDF co 1 trang.
+    pub page: Option<i64>,
+}
+
+/// Phuc vu de bai dinh kem: PDF (iframe) hoac anh theo thu tu trang (?page=0,1,...).
+/// Tep cu chua trong statement_pdf van doc duoc (backward compatible).
+pub async fn statement(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<StatementQuery>,
+) -> ApiResult<Response> {
     let s = require_user(&state, &headers)?;
     let row = sqlx::query(
         "SELECT t.statement_pdf, c.start_time AS start_ts \
@@ -119,9 +132,35 @@ pub async fn statement(State(state): State<Shared>, headers: HeaderMap, Path(id)
     if s.role != "admin" && start_ts.map(|st| now_ts() < st).unwrap_or(false) {
         return Err(ApiError::forbidden("contest has not started"));
     }
+    let page = q.page.unwrap_or(0).max(0);
+    let page_row = sqlx::query(
+        "SELECT content_type, data FROM task_statement_pages WHERE task_id=? AND page_no=?",
+    )
+    .bind(id)
+    .bind(page)
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(pr) = page_row {
+        let content_type: String = pr.try_get("content_type")?;
+        let data: Vec<u8> = pr.try_get("data")?;
+        let filename = if content_type == "application/pdf" {
+            "statement.pdf".to_string()
+        } else {
+            format!("statement-p{page}")
+        };
+        return Ok((
+            [
+                (header::CONTENT_TYPE, content_type),
+                (header::CONTENT_DISPOSITION, format!("inline; filename=\"{filename}\"")),
+            ],
+            data,
+        )
+            .into_response());
+    }
+    // Phuong an cu: tep PDF rieng (cac co so du lieu tao truoc khi co bang trang).
     let pdf: Option<Vec<u8>> = row.try_get("statement_pdf")?;
     match pdf {
-        Some(bytes) if !bytes.is_empty() => Ok((
+        Some(bytes) if !bytes.is_empty() && page == 0 => Ok((
             [
                 (header::CONTENT_TYPE, "application/pdf"),
                 (header::CONTENT_DISPOSITION, "inline; filename=\"statement.pdf\""),
@@ -129,7 +168,7 @@ pub async fn statement(State(state): State<Shared>, headers: HeaderMap, Path(id)
             bytes,
         )
             .into_response()),
-        _ => Err(ApiError::not_found("no PDF statement for this task")),
+        _ => Err(ApiError::not_found("no statement for this task")),
     }
 }
 
@@ -196,7 +235,7 @@ pub async fn submit(
     .execute(&state.pool)
     .await?;
     let id = res.last_insert_rowid() as i64;
-    judge::broadcast(&state, id, s.user_id, req.task_id, "PENDING", 0.0, 0, total);
+    judge::broadcast(&state, id, s.user_id, req.task_id, "PENDING", 0.0, 0, total).await;
     let _ = state.queue.send(id);
     Ok(Json(json!({ "id": id, "status": "PENDING" })))
 }
