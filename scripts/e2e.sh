@@ -476,7 +476,9 @@ gen_one 'n = int(input()); print(n * 2)' '5
 ' '10
 ' 'auto' 3 'single' 3
 
-gen_one 'print(sum(map(int, input().split())))' '1 2 3\n' '6\n' 'auto' 4 'line' 4
+gen_one 'print(sum(map(int, input().split())))' '1 2 3
+' '6
+' 'auto' 4 'line' 4
 
 # ---------------------------------------------------------------------------
 # 15b. Testgen Xau ky tu: sample khong phai so, max_val null, 2 subtask (1000 / 200000)
