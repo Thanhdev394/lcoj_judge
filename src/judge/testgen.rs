@@ -367,7 +367,7 @@ fn rand_near_palindrome(rng: &mut StdRng, class: CharClass, len: usize) -> Strin
     if len == 0 {
         return String::new();
     }
-    let mut s = rand_palindrome(rng, class, len);
+    let s = rand_palindrome(rng, class, len);
     let mut chars: Vec<char> = s.chars().collect();
     let pos = if len % 2 == 1 { len / 2 } else { 0 };
     let old = chars[pos];
@@ -1138,7 +1138,7 @@ fn infer_max_val(sample: &str) -> i64 {
     if m < 1 {
         1_000_000_000
     } else {
-        (m.min(i64::MAX as u128)) as i64
+        m.min(i64::MAX as u64) as i64
     }
 }
 
