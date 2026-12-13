@@ -1283,7 +1283,8 @@ mod tests {
         assert!(matches!(analyze("4\n1 2 5\n2 3 7\n3 4 1\n", "auto"), Ok(Shape::Tree { weighted: true })));
         assert!(matches!(analyze("4 3\n1 2\n2 3\n3 4\n", "auto"), Ok(Shape::Graph { .. })));
         assert!(matches!(analyze("2\n3\n1 2 3\n2\n4 5\n", "auto"), Ok(Shape::Multi { .. })));
-        assert!(analyze("hello world", "auto").is_err());
+        // Xau khong phai so: auto chuyen string_line thay vi bao loi.
+        assert!(matches!(analyze("hello world", "auto"), Ok(Shape::StringLine)));
     }
 
     #[test]
