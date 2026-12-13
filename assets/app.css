@@ -657,8 +657,9 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 
 
 /* ===== DE BAI DMOJ: NHIEU SAMPLE + RANG BUOC SUBTASK ===== */
-/* Cong thong KaTeX khong duoc bi pre-line cua khung cha lam vỡ dong. */
-.katex, .katex * { white-space: normal; }
+/* KaTeX chuan: cong thong nam tren mot hang ngang; van ban VN xung quanh van pre-line. */
+.katex { white-space: nowrap !important; display: inline-block; }
+.katex-display { display: block; overflow-x: auto; overflow-y: hidden; margin: 0.6em 0; }
 
 /* Khung Rang buoc & Phan bo diem (Subtasks) - vien nhanh, nen nhe. */
 .constraints-card {
