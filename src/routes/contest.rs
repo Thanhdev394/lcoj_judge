@@ -386,8 +386,10 @@ pub async fn task_hud(
             .fold(0.0f64, f64::max)
     };
 
-    // Bang diem (rank/gap/logo/frozen).
-    let board = super::ranking::compute_board(&state, None).await?;
+    // Bang diem (rank/gap/logo/frozen) - thi sinh xem ban cong khai (show_frozen=false).
+    let contest = resolve_contest(&state.pool, Some(task.contest_id)).await?;
+    let k = contest.admit_k.max(0);
+    let board = super::ranking::compute_board(&state.pool, contest, k, false).await?;
     let me = board.rows.iter().find(|r| r.user_id == s.user_id).cloned();
     // Rank/logo lay tu bang (co the frozen); diem hien thi dung live_total de cap nhat khi dang chấm.
     let rank = me.as_ref().map(|r| r.rank);
