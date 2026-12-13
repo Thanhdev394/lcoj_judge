@@ -428,34 +428,8 @@ tr.cutline-note td { background: #ecfdf3; color: var(--ok-dark); font-weight: 60
 #judgeBar { margin-bottom: 4px; }
 
 /* ---------------------------------------------------------------------------
-   Bang diem truc tiep: ticker chay ngang, to vang dong (Ban), con tro chi vi tri
+   Bang diem truc tiep: to vang dong (Ban), nhan build, con tro chi vi tri
    --------------------------------------------------------------------------- */
-.ticker-bar {
-  position: fixed;
-  left: 0;
-  right: 240px;
-  bottom: 0;
-  height: 30px;
-  background: #0b1220;
-  border-top: 1px solid #1f2a44;
-  color: #93c5fd;
-  overflow: hidden;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-}
-.ticker-track {
-  display: inline-flex;
-  white-space: nowrap;
-  font-size: 13px;
-  font-family: ui-monospace, monospace;
-}
-.ticker-track span { padding-right: 80px; }
-.ticker-scroll { animation: ticker-run 22s linear infinite; }
-@keyframes ticker-run {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
 .build-badge {
   position: fixed;
   right: 0;
@@ -473,10 +447,9 @@ tr.cutline-note td { background: #ecfdf3; color: var(--ok-dark); font-weight: 60
   z-index: 41;
   font-family: ui-monospace, monospace;
 }
-.rank-layout { padding-bottom: 40px; }
-
-/* To vang dong cua thi sinh dang xem (Ban). */
-tr.row-me td { background: #fef9c3; }
+/* To vang dong cua thi sinh dang xem (Ban) - chi o thong tin va tong ket,
+   KHONG ghi den mau nen o diem tung bai (.cell giu nguyen trang thai goc). */
+tr.row-me td:not(.cell) { background: #fef9c3; }
 tr.row-me td:first-child { border-left: 4px solid #eab308; }
 .me-tag {
   color: #a16207;
@@ -487,7 +460,7 @@ tr.row-me td:first-child { border-left: 4px solid #eab308; }
   padding: 0 4px;
   background: #fef9c3;
 }
-tr.flash-me td { animation: me-flash 1.5s ease-in-out 2; }
+tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 @keyframes me-flash {
   0%, 100% { background: #fef9c3; }
   50% { background: #fde68a; }
