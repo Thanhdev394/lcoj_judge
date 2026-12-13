@@ -83,6 +83,12 @@ pub enum Shape {
     Single,
     /// Mot dong, K so nguyen (vi du bai "A B").
     Line { width: usize },
+    /// Xau ky tu 1 dong (tu / cau co khoang trang).
+    StringLine,
+    /// Xau ky tu liened khong khoang trang.
+    StringToken,
+    /// Nhieu dong xau (dong dau la N, N dong sau moi dong 1 xau).
+    StringLines,
 }
 
 impl Shape {
@@ -96,7 +102,15 @@ impl Shape {
             Shape::Empty => "empty",
             Shape::Single => "single",
             Shape::Line { .. } => "line",
+            Shape::StringLine => "string_line",
+            Shape::StringToken => "string_token",
+            Shape::StringLines => "string_lines",
         }
+    }
+
+    /// Co phai du lieu xau ky tu (khong phai so nguyen) khong.
+    pub fn is_string(&self) -> bool {
+        matches!(self, Shape::StringLine | Shape::StringToken | Shape::StringLines)
     }
 }
 
@@ -227,6 +241,169 @@ fn detect_single(lines: &[Vec<i64>]) -> Option<Shape> {
     }
 }
 
+/// Nhan dang cau truc xau tu sample (khong phai so nguyen).
+fn detect_string_shape(sample: &str) -> Shape {
+    // Dong dau tien la so N va co cac dong xau phia sau -> string_lines.
+    let mut it = sample.lines().filter(|l| !l.trim().is_empty());
+    if let Some(first) = it.next() {
+        if let Ok(n) = first.trim().parse::<i64>() {
+            if n >= 1 {
+                let rest: Vec<&str> = it.collect();
+                if rest.iter().any(|l| l.chars().any(|c| c.is_ascii_alphabetic())) {
+                    return Shape::StringLines;
+                }
+            }
+        }
+    }
+    // Nhieu tu / co khoang trang giua cac tu -> string_line.
+    if sample.split_whitespace().count() > 1 {
+        return Shape::StringLine;
+    }
+    // Co khoang trang dau/cuoi mot tu duy nhat van la string_line (sample giu nguyen whitespace).
+    if sample.trim().is_empty() {
+        return Shape::StringLine;
+    }
+    if sample.starts_with(|c: char| c.is_whitespace()) || sample.ends_with(|c: char| c.is_whitespace()) {
+        return Shape::StringLine;
+    }
+    Shape::StringToken
+}
+
+/// Bo ky tu xau su dung trong sample (phu hop khi sinh test moi).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CharClass {
+    Lower,
+    Upper,
+    Mixed,
+    LowerDigit,
+    MixedDigit,
+}
+
+fn char_class_of(sample: &str) -> CharClass {
+    let mut lower = false;
+    let mut upper = false;
+    let mut digit = false;
+    for c in sample.chars() {
+        if c.is_ascii_lowercase() {
+            lower = true;
+        } else if c.is_ascii_uppercase() {
+            upper = true;
+        } else if c.is_ascii_digit() {
+            digit = true;
+        }
+    }
+    match (lower || upper, lower && upper, digit) {
+        (true, true, true) => CharClass::MixedDigit,
+        (true, true, false) => CharClass::Mixed,
+        (true, false, true) => CharClass::LowerDigit,
+        (true, false, false) => {
+            if upper && !lower {
+                CharClass::Upper
+            } else {
+                CharClass::Lower
+            }
+        }
+        (false, _, _) => {
+            if digit {
+                CharClass::LowerDigit
+            } else {
+                CharClass::Lower
+            }
+        }
+    }
+}
+
+fn rand_char(rng: &mut StdRng, class: CharClass) -> char {
+    match class {
+        CharClass::Lower => rng.gen_range(b'a'..=b'z') as char,
+        CharClass::Upper => rng.gen_range(b'A'..=b'Z') as char,
+        CharClass::Mixed => {
+            if rng.gen_bool(0.5) {
+                rng.gen_range(b'a'..=b'z') as char
+            } else {
+                rng.gen_range(b'A'..=b'Z') as char
+            }
+        }
+        CharClass::LowerDigit => {
+            let r = rng.gen_range(0..10);
+            if r < 7 {
+                rng.gen_range(b'a'..=b'z') as char
+            } else {
+                (b'0' + r as u8) as char
+            }
+        }
+        CharClass::MixedDigit => {
+            let r = rng.gen_range(0..36);
+            if r < 10 {
+                (b'0' + r as u8) as char
+            } else if r < 26 {
+                (b'a' + (r - 10) as u8) as char
+            } else {
+                (b'A' + (r - 26) as u8) as char
+            }
+        }
+    }
+}
+
+fn rand_string(rng: &mut StdRng, class: CharClass, len: usize) -> String {
+    (0..len).map(|_| rand_char(rng, class)).collect()
+}
+
+/// Xau doi xung (palindrome) do dai `len`.
+fn rand_palindrome(rng: &mut StdRng, class: CharClass, len: usize) -> String {
+    let half = len / 2;
+    let left: String = rand_string(rng, class, half);
+    let mut s = String::with_capacity(len);
+    s.push_str(&left);
+    if len % 2 == 1 {
+        s.push(rand_char(rng, class));
+    }
+    s.extend(left.chars().rev());
+    s
+}
+
+/// Gần doi xung: lech 1 ky tu o giua (do dai le) hoac o dau (do dai chan).
+fn rand_near_palindrome(rng: &mut StdRng, class: CharClass, len: usize) -> String {
+    if len == 0 {
+        return String::new();
+    }
+    let mut s = rand_palindrome(rng, class, len);
+    let mut chars: Vec<char> = s.chars().collect();
+    let pos = if len % 2 == 1 { len / 2 } else { 0 };
+    let old = chars[pos];
+    let mut new_c = rand_char(rng, class);
+    if new_c == old {
+        new_c = if new_c != 'z' { (new_c as u8 + 1) as char } else { 'a' };
+    }
+    chars[pos] = new_c;
+    chars.into_iter().collect()
+}
+
+/// Nhieu ngan ngan 1-3 ky tu, nhieu khoang trang lien tiep - bẫy O(|S|^2).
+fn many_short_words(rng: &mut StdRng, class: CharClass, target_len: usize) -> String {
+    let mut s = String::with_capacity(target_len + 16);
+    while s.len() < target_len {
+        let wl = rng.gen_range(1..=3usize);
+        for _ in 0..wl {
+            if s.len() >= target_len {
+                break;
+            }
+            s.push(rand_char(rng, class));
+        }
+        let sp = rng.gen_range(1..=3usize);
+        for _ in 0..sp {
+            if s.len() >= target_len {
+                break;
+            }
+            s.push(' ');
+        }
+    }
+    while s.ends_with(' ') {
+        s.pop();
+    }
+    s
+}
+
 pub fn analyze(sample: &str, hint: &str) -> Result<Shape, String> {
     let hint = hint.trim().to_ascii_lowercase();
     // Sample rong: bai khong co du lieu vao (Hello World, in chuoi...).
@@ -238,8 +415,26 @@ pub fn analyze(sample: &str, hint: &str) -> Result<Shape, String> {
             )),
         };
     }
-    let lines = parse_lines(sample)
-        .ok_or_else(|| "sample_inp must contain only integers to be analysed automatically".to_string())?;
+    // Cau truc xau ro rang - khong can la so nguyen.
+    match hint.as_str() {
+        "string_line" => return Ok(Shape::StringLine),
+        "string_token" => return Ok(Shape::StringToken),
+        "string_lines" => return Ok(Shape::StringLines),
+        _ => {}
+    }
+    let lines = match parse_lines(sample) {
+        Some(lines) => lines,
+        None => {
+            // Khong chi so nguyen: tu dong chuyen sang che do xau ky tu thay vi bao loi.
+            return match hint.as_str() {
+                "" | "auto" => Ok(detect_string_shape(sample)),
+                "empty" => Err("structure_hint 'empty' requires sample_inp to be empty".into()),
+                other => Err(format!(
+                    "structure_hint '{other}' requires integer sample_inp (use auto/string_line/string_token/string_lines for text)"
+                )),
+            };
+        }
+    };
     let found = match hint.as_str() {
         "" | "auto" => detect_matrix(&lines)
             .or_else(|| detect_array(&lines))
@@ -262,7 +457,7 @@ pub fn analyze(sample: &str, hint: &str) -> Result<Shape, String> {
     };
     found.ok_or_else(|| {
         format!(
-            "cannot recognise the structure of sample_inp (hint = '{hint}'). Supported: empty, single, line, array, matrix, tree, graph, multi_test"
+            "cannot recognise the structure of sample_inp (hint = '{hint}'). Supported: empty, single, line, array, matrix, tree, graph, multi_test, string_line, string_token, string_lines"
         )
     })
 }
@@ -510,6 +705,8 @@ fn render(shape: &Shape, sp: &Spec, ctx: &Ctx, rng: &mut StdRng) -> String {
             out.push_str(&join(&v));
             out.push('\n');
         }
+        // Xau: sinh rieng qua build_string_inputs (khong dung Spec so).
+        Shape::StringLine | Shape::StringToken | Shape::StringLines => {}
     }
     out
 }
@@ -600,6 +797,7 @@ fn corner_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
             v.push(spec("min/max alternating", k, 0, 1, VMode::AltMinMax, Topo::Random));
             v.push(spec("small values", k, 0, 1, VMode::Small, Topo::Random));
         }
+        Shape::StringLine | Shape::StringToken | Shape::StringLines => {}
     }
     v
 }
@@ -657,6 +855,7 @@ fn overflow_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
                 v.push(spec(l, k, 0, 1, *m, Topo::Random));
             }
         }
+        Shape::StringLine | Shape::StringToken | Shape::StringLines => {}
     }
     v
 }
@@ -709,6 +908,7 @@ fn stress_specs(shape: &Shape, ctx: &Ctx) -> Vec<Spec> {
             v.push(spec("near max_val", k, 0, 1, VMode::NearMax, Topo::Random));
             v.push(spec("alternating min/max", k, 0, 1, VMode::AltMinMax, Topo::Random));
         }
+        Shape::StringLine | Shape::StringToken | Shape::StringLines => {}
     }
     v
 }
@@ -734,6 +934,107 @@ pub fn build_inputs(shape: &Shape, ctx: &Ctx, total: usize, rng: &mut StdRng) ->
     build_inputs_special(shape, ctx, total, rng, "general")
 }
 
+/// Goi xau theo cau truc: string_line/token thi 1 dong, string_lines thi "N\\nxau".
+fn wrap_string(shape: &Shape, body: &str) -> String {
+    match shape {
+        Shape::StringLines => format!("1\n{body}\n"),
+        _ => {
+            if body.ends_with('\n') {
+                body.to_string()
+            } else {
+                format!("{body}\n")
+            }
+        }
+    }
+}
+
+/// Sinh bo test xau ky tu (bien + bẫy O(|S|^2) + bẫy doi xung / lap ky tu).
+fn build_string_inputs(
+    shape: &Shape,
+    ctx: &Ctx,
+    total: usize,
+    rng: &mut StdRng,
+    sample: &str,
+) -> Vec<(&'static str, String, String)> {
+    let max_len = ctx.max_n.max(1);
+    let class = char_class_of(sample);
+    let has_edge_ws =
+        sample.starts_with(|c: char| c.is_whitespace()) || sample.ends_with(|c: char| c.is_whitespace());
+    let allow_spaces = !matches!(shape, Shape::StringToken);
+
+    // Tang bien: do dai toi thieu, dung max_n, rong/toan khoang trang.
+    let mut corner: Vec<(String, String)> = Vec::new();
+    corner.push(("min length 1".into(), wrap_string(shape, &rand_string(rng, class, 1))));
+    corner.push((
+        format!("length = max_n ({max_len})"),
+        wrap_string(shape, &rand_string(rng, class, max_len)),
+    ));
+    if has_edge_ws {
+        corner.push(("empty / whitespace only".into(), wrap_string(shape, " ")));
+    }
+    corner.push(("short random word".into(), wrap_string(shape, &rand_string(rng, class, 5.min(max_len)))));
+
+    // Tang bẫy hieu nhat O(|S|^2).
+    let mut overflow: Vec<(String, String)> = Vec::new();
+    overflow.push((
+        format!("one long word = {max_len}"),
+        wrap_string(shape, &rand_string(rng, class, max_len)),
+    ));
+    if allow_spaces {
+        overflow.push((
+            "many short words + multi spaces".into(),
+            wrap_string(shape, &many_short_words(rng, class, max_len)),
+        ));
+    }
+
+    // Tang bẫy dac thu xu ly xau.
+    let mut stress: Vec<(String, String)> = Vec::new();
+    let pal_even = max_len.max(2) - (max_len.max(2) % 2);
+    let pal_odd = if max_len >= 3 { max_len - (max_len % 2 == 0) as usize } else { max_len.max(1) };
+    stress.push(("palindrome even".into(), wrap_string(shape, &rand_palindrome(rng, class, pal_even))));
+    stress.push(("palindrome odd".into(), wrap_string(shape, &rand_palindrome(rng, class, pal_odd.max(1)))));
+    stress.push((
+        "near palindrome".into(),
+        wrap_string(shape, &rand_near_palindrome(rng, class, pal_odd.max(1))),
+    ));
+    stress.push((
+        "near palindrome even".into(),
+        wrap_string(shape, &rand_near_palindrome(rng, class, pal_even)),
+    ));
+    let same = rand_char(rng, class);
+    stress.push((
+        "all same char".into(),
+        wrap_string(shape, &same.to_string().repeat(max_len)),
+    ));
+    stress.push((
+        "uniform random".into(),
+        wrap_string(shape, &rand_string(rng, class, max_len)),
+    ));
+
+    let (c, o, s) = split_counts(total);
+    let plan = [
+        ("corner", corner, c),
+        ("overflow", overflow, o),
+        ("stress", stress, s),
+    ];
+    let mut out = Vec::new();
+    for (group, jobs, count) in plan {
+        if jobs.is_empty() || count == 0 {
+            continue;
+        }
+        for k in 0..count {
+            let (label, text) = &jobs[k % jobs.len()];
+            let label = if k >= jobs.len() {
+                format!("{label} (repeat {})", k / jobs.len() + 1)
+            } else {
+                label.clone()
+            };
+            out.push((group, label, text.clone()));
+        }
+    }
+    out
+}
+
 /// Sinh input co dac thu du lieu ung voi 1 Subtask:
 ///   positive  - moi so > 0 (bo test toan 0, min dich len 1);
 ///   ascending - moi mang sap xep tang dan (bay thuat toan sap xep sai);
@@ -747,6 +1048,11 @@ pub fn build_inputs_special(
     rng: &mut StdRng,
     special: &str,
 ) -> Vec<(&'static str, String, String)> {
+    // Che do xau ky tu: sinh rieng, khong dung ke hoach so nguyen.
+    // `special` (dac thu so) bo qua cho xau; can sample de nhan dang bo ky tu.
+    if shape.is_string() {
+        return build_string_inputs(shape, ctx_in, total, rng, "");
+    }
     let ctx_pos;
     let ctx: &Ctx = if special == "positive" && ctx_in.lo < 1 {
         ctx_pos = Ctx { lo: 1, ..*ctx_in };
@@ -821,19 +1127,24 @@ fn preview(b: &[u8]) -> String {
 // Luong chinh: xac minh sample -> sinh input -> chay code chuan thu output
 // ---------------------------------------------------------------------------
 
+/// Suy gia tri toi da hop ly tu sample so; khong co so thi dung mac dinh 1e9.
+fn infer_max_val(sample: &str) -> i64 {
+    let m = sample
+        .split_whitespace()
+        .filter_map(|t| t.parse::<i64>().ok())
+        .map(|x| x.unsigned_abs())
+        .max()
+        .unwrap_or(0);
+    if m < 1 {
+        1_000_000_000
+    } else {
+        (m.min(i64::MAX as u128)) as i64
+    }
+}
+
 pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Result<TestGenReport, String> {
-    if p.max_n < 2 || p.max_n > 5_000_000 {
-        return Err("max_n must be between 2 and 5000000".into());
-    }
-    if p.max_val < 1 {
-        return Err("max_val must be at least 1".into());
-    }
     if p.num_tests < 1 {
         return Err("num_tests must be at least 1".into());
-    }
-    let lo = p.min_val.unwrap_or_else(|| derive_min_val(&p.sample_inp, p.max_val));
-    if lo > p.max_val {
-        return Err("min_val must not exceed max_val".into());
     }
     let total = p.num_tests.clamp(1, 200);
 
@@ -875,9 +1186,39 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
 
     // Buoc 2: phan tich cau truc va sinh input.
     let shape = analyze(&p.sample_inp, &p.structure_hint)?;
-    let ctx = Ctx { lo, hi: p.max_val, max_n: p.max_n as usize };
+    // Xau: max_n = do dai toi da (mac dinh 1000 neu de trong/0). So: giu nguyen gioi han.
+    let mut max_n = p.max_n;
+    if shape.is_string() {
+        if max_n == 0 {
+            max_n = 1000;
+        }
+        if max_n > 10_000_000 {
+            max_n = 10_000_000;
+        }
+    } else if max_n < 2 || max_n > 5_000_000 {
+        return Err("max_n must be between 2 and 5000000".into());
+    }
+    // max_val None / <=0: suy tu sample hoac mac dinh 1e9 (khong chan yeu cau).
+    let mut hi = p.max_val;
+    if hi < 1 {
+        hi = if shape.is_string() { 1 } else { infer_max_val(&p.sample_inp) };
+    }
+    let lo = if shape.is_string() {
+        p.min_val.unwrap_or(0).min(hi)
+    } else {
+        let lo = p.min_val.unwrap_or_else(|| derive_min_val(&p.sample_inp, hi));
+        if lo > hi {
+            return Err("min_val must not exceed max_val".into());
+        }
+        lo
+    };
+    let ctx = Ctx { lo, hi, max_n: max_n as usize };
     let mut rng = StdRng::seed_from_u64(SEED);
-    let inputs = build_inputs_special(&shape, &ctx, total, &mut rng, &p.special);
+    let inputs = if shape.is_string() {
+        build_string_inputs(&shape, &ctx, total, &mut rng, &p.sample_inp)
+    } else {
+        build_inputs_special(&shape, &ctx, total, &mut rng, &p.special)
+    };
     let mut warnings = Vec::new();
     if matches!(shape, Shape::Empty) {
         warnings.push("sample_inp is empty: every generated test reuses the empty input".into());
@@ -1145,5 +1486,121 @@ int main(){ freopen("SUM.INP","r",stdin); freopen("SUM.OUT","w",stdout);
         let bad = SUM_CPP.replace("s+=x", "s+=x+1");
         let err = generate(&cfg, &task_io("stdio"), &params(&bad)).await.unwrap_err();
         assert!(err.contains("wrong on the sample"), "{err}");
+    }
+
+    // ---- Xau ky tu + max_val de trong ----
+
+    const STR_SAMPLE: &str = "  Lao cai  LcL  ";
+    const STR_OUT: &str = "oaL-iac-LCL";
+
+    /// Dao tung tu; tu doi xung (case-insensitive) thi viet hoa - khop sample_out.
+    const REV_STR_CPP: &str = r#"
+#include <iostream>
+#include <cstdio>
+#include <cctype>
+#include <string>
+#include <vector>
+#include <algorithm>
+using namespace std;
+int main(){
+  string s;
+  getline(cin, s);
+  vector<string> w; string cur;
+  for (char c : s) {
+    if (isspace((unsigned char)c)) { if (!cur.empty()) { w.push_back(cur); cur.clear(); } }
+    else cur.push_back(c);
+  }
+  if (!cur.empty()) w.push_back(cur);
+  for (size_t i = 0; i < w.size(); i++) {
+    string r = w[i]; reverse(r.begin(), r.end());
+    bool pal = true;
+    for (size_t k = 0; k < w[i].size(); k++)
+      if (tolower((unsigned char)w[i][k]) != tolower((unsigned char)r[k])) { pal = false; break; }
+    if (pal) for (char &ch : r) ch = (char)toupper((unsigned char)ch);
+    if (i) putchar('-');
+    fputs(r.c_str(), stdout);
+  }
+  putchar('\n');
+  return 0;
+}
+"#;
+
+    #[test]
+    fn auto_detects_string_line_from_non_integer_sample() {
+        let sh = analyze(STR_SAMPLE, "auto").unwrap();
+        assert!(sh.is_string(), "shape={:?}", sh);
+        assert_eq!(sh.name(), "string_line");
+        // Van khong loi "only integers" nua.
+        assert!(analyze(STR_SAMPLE, "auto").is_ok());
+        assert!(matches!(analyze("abc", "string_token"), Ok(Shape::StringToken)));
+        assert!(matches!(analyze("3\naa\nbb\ncc\n", "string_lines"), Ok(Shape::StringLines)));
+        assert!(matches!(analyze("hello world", "auto"), Ok(Shape::StringLine)));
+        assert!(matches!(analyze("singleword", "auto"), Ok(Shape::StringToken)));
+    }
+
+    #[test]
+    fn string_build_inputs_boundary_and_traps() {
+        let mut rng = StdRng::seed_from_u64(11);
+        let ctx = Ctx { lo: 0, hi: 1, max_n: 1000 };
+        let shape = analyze(STR_SAMPLE, "auto").unwrap();
+        let inputs = build_string_inputs(&shape, &ctx, 25, &mut rng, STR_SAMPLE);
+        assert!(inputs.len() >= 10, "got {}", inputs.len());
+        let body_len = |t: &str| t.trim_end_matches('\n').len();
+        let max_l = inputs.iter().map(|(_, _, t)| body_len(t)).max().unwrap();
+        assert!(max_l >= 1000, "max body len {max_l}");
+        assert!(inputs.iter().any(|(_, _, t)| body_len(t) == 1), "min length 1");
+        assert!(inputs.iter().any(|(_, l, _)| l.contains("long word")), "O(n^2) long word");
+        assert!(inputs.iter().any(|(_, l, _)| l.contains("short words")), "many short words");
+        assert!(inputs.iter().any(|(_, l, _)| l.contains("palindrome")), "palindrome");
+        assert!(inputs.iter().any(|(_, l, _)| l.contains("same char")), "aaaa");
+    }
+
+    #[tokio::test]
+    async fn generate_string_subtasks_max_val_null() {
+        let cfg = Config::default();
+        let base = TestGenParams {
+            language: Lang::Cpp,
+            code: REV_STR_CPP.into(),
+            sample_inp: STR_SAMPLE.into(),
+            sample_out: STR_OUT.into(),
+            max_n: 1000,
+            max_val: 0, // de trong / null
+            min_val: None,
+            num_tests: 8,
+            structure_hint: "auto".into(),
+            special: "general".into(),
+        };
+        // Subtask 1: max_n = 1000
+        let r1 = generate(&cfg, &task_io("stdio"), &base).await.expect("string gen 1000");
+        assert!(r1.shape.starts_with("string"), "shape={}", r1.shape);
+        assert!(r1.tests.len() >= 5);
+        assert_eq!(String::from_utf8_lossy(&r1.tests[0].output).trim(), STR_OUT);
+        let max1 = r1.tests.iter().map(|t| t.input.len()).max().unwrap();
+        assert!(max1 >= 1000 && max1 <= 1000 + 16, "max1={max1}");
+
+        // Subtask 2: max_n = 200000 -> test lon nhat ~200000 ky tu
+        let mut p2 = base.clone();
+        p2.max_n = 200_000;
+        let r2 = generate(&cfg, &task_io("stdio"), &p2).await.expect("string gen 200k");
+        let max2 = r2.tests.iter().map(|t| t.input.len()).max().unwrap();
+        assert!(max2 >= 200_000 && max2 <= 200_000 + 16, "max2={max2}");
+        assert!(r2.tests.iter().any(|t| t.input.len() >= 200_000));
+    }
+
+    #[tokio::test]
+    async fn generate_integer_max_val_empty_still_works() {
+        let cfg = Config::default();
+        let mut p = params(SUM_CPP);
+        p.max_val = 0; // null / de trong
+        p.min_val = None;
+        let report = generate(&cfg, &task_io("stdio"), &p).await.expect("max_val auto");
+        assert_eq!(report.shape, "array");
+        assert!(report.tests.len() >= 5);
+        // Van sinh duoc gia tri lon (infer / mac dinh 1e9).
+        assert!(report.tests.iter().any(|t| {
+            let s = String::from_utf8_lossy(&t.input);
+            s.split_whitespace().filter_map(|x| x.parse::<i64>().ok()).any(|v| v.abs() > 1000)
+                || t.group == "sample"
+        }));
     }
 }

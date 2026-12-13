@@ -213,7 +213,7 @@
           <ul>
             <li><code>1 giới hạn chung</code>: giữ nguyên form nhập một bộ N tối đa, Giá trị tối đa, Giá trị tối thiểu, Số test như trước đây.</li>
             <li><code>Chia Subtask (Chuẩn VOI / HSG)</code>: ẩn ô giới hạn đơn lẻ và hiển thị bảng cấu hình danh sách Subtask động. Dùng nút nhanh <code>Mẫu 3 Subtask (30% - 30% - 40%)</code> hoặc <code>Mẫu 4 Subtask VOI (20% - 20% - 30% - 30%)</code>, hoặc tự bấm <code>+ Thêm Subtask</code>.</li>
-            <li>Cấu hình từng hàng: <code>Số test</code> của từng nhóm; <code>Tỷ trọng điểm (%)</code> - tổng tất cả các hàng bắt buộc bằng đúng 100%; <code>N tối đa (max_n)</code>; <code>Giá trị min</code> (để trống hệ thống tự suy ra cho phép số âm hay không dựa trên sample.inp); <code>Giá trị max</code>.</li>
+            <li>Cấu hình từng hàng: <code>Số test</code> của từng nhóm; <code>Tỷ trọng điểm (%)</code> - tổng tất cả các hàng bắt buộc bằng đúng 100%; <code>N tối đa (max_n)</code> - số phần tử mảng hoặc độ dài tối đa của xâu (|S|); <code>Giá trị min / max</code> - có thể để trống đối với bài xâu ký tự (hoặc để hệ thống tự suy diễn từ sample); với bài số nguyên, để trống max sẽ tự suy ra từ sample hoặc mặc định 1e9.</li>
             <li>Cột <code>Đặc thù dữ liệu</code>: <code>Tổng quát (đủ biên &amp; bẫy)</code> - 4 tầng test đầy đủ; <code>Chỉ số dương (&gt; 0)</code> - mọi số sinh ra &gt; 0; <code>Dãy tăng dần / đã sắp xếp</code> - bẫy thuật toán chưa sắp xếp; <code>Toàn giá trị bằng nhau</code> - bẫy chia để trị / quicksort tệ nhất; <code>Biên cực đại (chống tràn số)</code> - giá trị chạm trần, bắt lỗi tràn int 32-bit sang long long.</li>
             <li>Dòng tổng hợp dưới bảng cảnh báo màu đỏ và khóa nút <code>Tạo test tự động</code> nếu tổng tỷ trọng khác 100% hoặc có Subtask có Số test &lt;= 0.</li>
           </ul>
@@ -238,7 +238,20 @@
         <label>Bài <select id="g_task"></select></label>
         <label>Ngôn ngữ code chuẩn <select id="g_lang"><option value="cpp">C++17</option><option value="python">Python 3</option></select></label>
         <label>Cấu trúc
-          <select id="g_hint"><option>auto</option><option>empty</option><option>single</option><option>line</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
+          <select id="g_hint">
+            <option value="auto">auto (Tự động nhận diện từ Sample)</option>
+            <option value="string_line">string_line (Xâu ký tự 1 dòng - từ / câu có khoảng trắng)</option>
+            <option value="string_token">string_token (Xâu ký tự liền không khoảng trắng)</option>
+            <option value="string_lines">string_lines (Nhiều dòng xâu - dòng đầu là N, N dòng sau mỗi dòng 1 xâu)</option>
+            <option value="empty">empty</option>
+            <option value="single">single</option>
+            <option value="line">line</option>
+            <option value="array">array</option>
+            <option value="matrix">matrix</option>
+            <option value="tree">tree</option>
+            <option value="graph">graph</option>
+            <option value="multi_test">multi_test</option>
+          </select>
         </label>
         <label>Chế độ sinh test
           <select id="g_sm">
@@ -248,8 +261,8 @@
         </label>
       </div>
       <div class="row" id="g_single_cfg">
-        <label>N tối đa (max_n) <input id="g_n" type="number" min="2" value="100000"></label>
-        <label>Giá trị tối đa (max_val) <input id="g_v" type="number" value="1000000000"></label>
+        <label>N tối đa (max_n) <input id="g_n" type="number" min="0" value="100000" placeholder="mảng: N phần tử; xâu: |S| (trống = 1000)"></label>
+        <label>Giá trị tối đa (max_val) <input id="g_v" type="number" placeholder="để trống nếu bài xâu / tự suy ra"></label>
         <label>Giá trị tối thiểu (tùy chọn) <input id="g_min" type="number" placeholder="tự suy ra"></label>
         <label>Số test <input id="g_num" type="number" min="1" value="25"></label>
       </div>
@@ -1149,7 +1162,9 @@ function stSummary() {
   const w = stRows.reduce((a, r) => a + (+r.weight || 0), 0);
   const wOk = Math.abs(w - 100) < 0.01;
   const rowsOk = stRows.length > 0 && stRows.every(r =>
-    +r.num_tests >= 1 && +r.num_tests <= 100 && +r.max_n >= 2 && +r.max_val >= 1);
+    +r.num_tests >= 1 && +r.num_tests <= 100 &&
+    (r.max_n == null || +r.max_n >= 0) &&
+    (r.max_val == null || +r.max_val >= 1));
   el.textContent = stRows.length
     ? 'Tổng số test: ' + tests + ' | Tổng tỷ trọng điểm: ' + (Math.round(w * 100) / 100) + '%'
     : 'Chưa có Subtask nào - bấm + Thêm Subtask hoặc nạp khuôn mẫu.';
@@ -1162,9 +1177,9 @@ function stRender() {
     '<tr><td class="st-id">Subtask ' + (i + 1) + '</td>' +
     '<td><input type="number" min="1" max="100" data-i="' + i + '" data-k="num_tests" value="' + r.num_tests + '"></td>' +
     '<td><input type="number" min="0" step="any" data-i="' + i + '" data-k="weight" value="' + r.weight + '"></td>' +
-    '<td><input type="number" min="2" data-i="' + i + '" data-k="max_n" value="' + r.max_n + '"></td>' +
+    '<td><input type="number" min="0" placeholder="mảng N / |S| (trống = 1000)" data-i="' + i + '" data-k="max_n" value="' + (r.max_n == null ? '' : r.max_n) + '"></td>' +
     '<td><input type="number" placeholder="tự suy ra" data-i="' + i + '" data-k="min_val" value="' + (r.min_val == null ? '' : r.min_val) + '"></td>' +
-    '<td><input type="number" data-i="' + i + '" data-k="max_val" value="' + r.max_val + '"></td>' +
+    '<td><input type="number" placeholder="bỏ trống = tự suy" data-i="' + i + '" data-k="max_val" value="' + (r.max_val == null ? '' : r.max_val) + '"></td>' +
     '<td><select data-i="' + i + '" data-k="special">' +
       ST_SPECIALS.map(s => '<option value="' + s[0] + '"' + (r.special === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') +
     '</select></td>' +
@@ -1174,7 +1189,7 @@ function stRender() {
     el.onchange = () => {
       const i = +el.dataset.i, k = el.dataset.k;
       if (k === 'special') stRows[i].special = el.value;
-      else if (k === 'min_val') stRows[i].min_val = el.value === '' ? null : +el.value;
+      else if (k === 'min_val' || k === 'max_val' || k === 'max_n') stRows[i][k] = el.value === '' ? null : +el.value;
       else stRows[i][k] = el.value === '' ? 0 : +el.value;
       stSummary();
     };
@@ -1224,8 +1239,8 @@ async function runTestgen() {
   if (subMode) {
     const w = stRows.reduce((a, r) => a + (+r.weight || 0), 0);
     if (!stRows.length || Math.abs(w - 100) >= 0.01 ||
-        stRows.some(r => !(+r.num_tests >= 1 && +r.max_n >= 2 && +r.max_val >= 1))) {
-      say(msg, 'Subtask chưa hợp lệ: tổng tỷ trọng phải bằng đúng 100% và mỗi hàng cần Số test >= 1, max_n >= 2, max_val >= 1', true);
+        stRows.some(r => !(+r.num_tests >= 1 && +r.num_tests <= 100 && (r.max_n == null || +r.max_n >= 0) && (r.max_val == null || +r.max_val >= 1)))) {
+      say(msg, 'Subtask chưa hợp lệ: tổng tỷ trọng phải bằng đúng 100%; mỗi hàng cần Số test 1-100; max_n / Giá trị max được phép để trống (xâu hoặc tự suy diễn)', true);
       return;
     }
   }
@@ -1239,12 +1254,16 @@ async function runTestgen() {
     const minv = $('g_min').value;
     const payload = {
       code_chuan: $('g_code').value, language: $('g_lang').value, sample_inp: $('g_sin').value, sample_out: $('g_sout').value,
-      max_n: +$('g_n').value, max_val: +$('g_v').value, min_val: minv === '' ? null : +minv,
+      max_n: $('g_n').value === '' ? 0 : +$('g_n').value,
+      max_val: $('g_v').value === '' ? null : +$('g_v').value,
+      min_val: minv === '' ? null : +minv,
       num_tests: num, structure_hint: $('g_hint').value };
     if (subMode) {
       payload.subtasks = stRows.map(r => ({
-        num_tests: +r.num_tests, weight: +r.weight, max_n: +r.max_n,
-        min_val: r.min_val == null ? null : +r.min_val, max_val: +r.max_val, special: r.special }));
+        num_tests: +r.num_tests, weight: +r.weight,
+        max_n: r.max_n == null ? 0 : +r.max_n,
+        min_val: r.min_val == null ? null : +r.min_val,
+        max_val: r.max_val == null ? null : +r.max_val, special: r.special }));
     }
     const r = await api('/api/admin/tasks/' + taskId + '/testgen', { json: payload });
     if (r.scoring_mode === 'subtask') {

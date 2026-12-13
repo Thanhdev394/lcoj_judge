@@ -476,9 +476,87 @@ gen_one 'n = int(input()); print(n * 2)' '5
 ' '10
 ' 'auto' 3 'single' 3
 
-gen_one 'print(sum(map(int, input().split())))' '1 2 3
-' '6
-' 'auto' 4 'line' 4
+gen_one 'print(sum(map(int, input().split())))' '1 2 3\n' '6\n' 'auto' 4 'line' 4
+
+# ---------------------------------------------------------------------------
+# 15b. Testgen Xau ky tu: sample khong phai so, max_val null, 2 subtask (1000 / 200000)
+# ---------------------------------------------------------------------------
+str_payload=$(python3 - <<'PYEOF'
+import json
+code = """
+#include <iostream>
+#include <cstdio>
+#include <cctype>
+#include <string>
+#include <vector>
+#include <algorithm>
+using namespace std;
+int main(){
+  string s;
+  getline(cin, s);
+  vector<string> w; string cur;
+  for (char c : s) {
+    if (isspace((unsigned char)c)) { if (!cur.empty()) { w.push_back(cur); cur.clear(); } }
+    else cur.push_back(c);
+  }
+  if (!cur.empty()) w.push_back(cur);
+  for (size_t i = 0; i < w.size(); i++) {
+    string r = w[i]; reverse(r.begin(), r.end());
+    bool pal = true;
+    for (size_t k = 0; k < w[i].size(); k++)
+      if (tolower((unsigned char)w[i][k]) != tolower((unsigned char)r[k])) { pal = false; break; }
+    if (pal) for (char &ch : r) ch = (char)toupper((unsigned char)ch);
+    if (i) putchar('-');
+    fputs(r.c_str(), stdout);
+  }
+  putchar('\\n');
+  return 0;
+}
+"""
+print(json.dumps({
+    "code_chuan": code,
+    "language": "cpp",
+    "sample_inp": "  Lao cai  LcL  ",
+    "sample_out": "oaL-iac-LCL",
+    "max_n": 1000,
+    "max_val": None,
+    "min_val": None,
+    "num_tests": 8,
+    "structure_hint": "auto",
+    "subtasks": [
+        {"num_tests": 6, "weight": 50, "max_n": 1000, "min_val": None, "max_val": None, "special": "general"},
+        {"num_tests": 6, "weight": 50, "max_n": 200000, "min_val": None, "max_val": None, "special": "general"},
+    ],
+}))
+PYEOF
+)
+str=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$str_payload" "$BASE/api/admin/tasks/$upt_id/testgen") || fail "testgen xau that bai"
+str_shape=$(echo "$str" | json_get 'd["shape"]')
+case "$str_shape" in
+  string_line|string_token|string_lines) ;;
+  *) fail "testgen xau shape=$str_shape (ky vong string_*)" ;;
+esac
+str_n=$(echo "$str" | json_get 'len(d["tests"])')
+[ "$str_n" -ge 8 ] || fail "testgen xau chi tao $str_n test"
+str_max=$(echo "$str" | json_get 'max(t["input_bytes"] for t in d["tests"])')
+python3 -c "import sys; n=int(sys.argv[1]); assert 200000 <= n <= 200016, n" "$str_max" \
+  || fail "test xau lon nhat=$str_max (ky vong ~200000)"
+int_null=$(python3 -c '
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+print(json.dumps({
+    "code_chuan": (root / "testdata/code_chuan.cpp").read_text(encoding="utf-8"),
+    "language": "cpp",
+    "sample_inp": (root / "testdata/sample.inp").read_text(encoding="utf-8"),
+    "sample_out": (root / "testdata/sample.out").read_text(encoding="utf-8"),
+    "max_n": 100, "max_val": None, "min_val": None,
+    "num_tests": 5, "structure_hint": "auto",
+}))' "$ROOT")
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$int_null" "$BASE/api/admin/tasks/$upt_id/testgen" >/dev/null \
+  || fail "testgen so max_val null that bai"
+log "testgen xau OK: shape=$str_shape, $str_n test, max_bytes=$str_max; so max_val null OK"
 
 # ---------------------------------------------------------------------------
 # 16. Dong bo 2 chieu sample_input / sample_output voi tab Tu sinh test

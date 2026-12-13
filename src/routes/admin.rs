@@ -1092,7 +1092,8 @@ pub async fn testgen(
         sample_inp: req.sample_inp.clone(),
         sample_out: req.sample_out.clone(),
         max_n: req.max_n,
-        max_val: req.max_val.unwrap_or(1_000_000_000),
+        // null / <=0 → generate() suy tu sample hoac mac dinh 1e9.
+        max_val: req.max_val.unwrap_or(0),
         min_val: req.min_val,
         num_tests: req.num_tests.unwrap_or(25),
         structure_hint: req.structure_hint.clone().unwrap_or_else(|| "auto".into()),
@@ -1172,13 +1173,11 @@ async fn generate_subtask_tests(
         if s.num_tests == 0 || s.num_tests > 100 {
             return Err(ApiError::bad(format!("Subtask #{}: so test phai tu 1 den 100", i + 1)));
         }
-        if s.max_n < 2 || s.max_n > 5_000_000 {
-            return Err(ApiError::bad(format!("Subtask #{}: max_n phai tu 2 den 5000000", i + 1)));
+        // max_n = 0 → engine mac dinh 1000 cho xau; so nguyen validate sau o generate().
+        if s.max_n > 5_000_000 {
+            return Err(ApiError::bad(format!("Subtask #{}: max_n khong duoc lon hon 5000000", i + 1)));
         }
-        let max_val = s.max_val.unwrap_or(1_000_000_000);
-        if max_val < 1 {
-            return Err(ApiError::bad(format!("Subtask #{}: max_val phai lon hon 0", i + 1)));
-        }
+        // max_val co the de trong (null/<=0): engine suy tu sample hoac mac dinh 1e9.
         if let Some(m) = &s.special {
             if !["general", "positive", "ascending", "equal", "boundary"].contains(&m.as_str()) {
                 return Err(ApiError::bad(format!("Subtask #{}: dac thu du lieu khong hop le", i + 1)));
@@ -1201,7 +1200,8 @@ async fn generate_subtask_tests(
             sample_inp: req.sample_inp.clone(),
             sample_out: req.sample_out.clone(),
             max_n: s.max_n,
-            max_val: s.max_val.unwrap_or(1_000_000_000),
+            // null / <=0 → generate() suy tu sample hoac mac dinh 1e9.
+            max_val: s.max_val.unwrap_or(0),
             min_val: s.min_val,
             num_tests: num,
             structure_hint: req.structure_hint.clone().unwrap_or_else(|| "auto".into()),
