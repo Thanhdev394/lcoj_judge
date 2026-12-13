@@ -200,6 +200,36 @@ pub async fn submit(
     .await?;
     let Some(row) = row else { return Err(ApiError::not_found("task not found")) };
     let contest_id: i64 = row.try_get("contest_id")?;
+    // Cooldown nop bai: chi bat khi che do online (offline hoan toan khong giu loi).
+    // `submit_cooldown_secs = 0` trong lcoj.toml hoac env de tat.
+    {
+        let online = state
+            .tunnel
+            .lock()
+            .map(|st| st.mode == "online")
+            .unwrap_or(false);
+        let cooldown = if online { state.cfg.submit_cooldown_secs } else { 0 };
+        if cooldown > 0 {
+            let last: Option<i64> = sqlx::query_scalar(
+                "SELECT created_ts FROM submissions WHERE user_id=? AND task_id=?                  ORDER BY id DESC LIMIT 1",
+            )
+            .bind(s.user_id)
+            .bind(req.task_id)
+            .fetch_optional(&state.pool)
+            .await?;
+            if let Some(ts) = last {
+                // since: giay da truoc tu lan nop truoc (i64); left: giay con lai.
+                let since = now_ts() - ts;
+                let left = cooldown as i64 - since;
+                if left > 0 {
+                    return Err(ApiError::new(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        format!("nop qua nhanh, vui loi cho {left}s nua"),
+                    ));
+                }
+            }
+        }
+    }
     if s.role != "admin" {
         let c = resolve_contest(&state.pool, Some(contest_id)).await?;
         let now = now_ts();

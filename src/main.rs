@@ -11,6 +11,7 @@ mod routes;
 mod sandbox;
 mod system_info;
 mod teacher_tools;
+mod tunnel;
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -140,6 +141,8 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, routes::auth::SessionInfo>>,
     /// Thong ke may cham (worker, queue, tong da cham) cho tab Admin.
     pub judge: judge::JudgeState,
+    /// Trang thai che do Offline / Online + cloudflared.exe (doi hot qua admin).
+    pub tunnel: tunnel::TunnelShared,
 }
 
 pub type Shared = Arc<AppState>;
@@ -148,13 +151,25 @@ pub type Shared = Arc<AppState>;
 async fn main() -> anyhow::Result<()> {
     println!("LCOJ-Judge v{}", env!("CARGO_PKG_VERSION"));
     // Zero-Config: dung `--no-browser` de tat viec tu mo trinh duyet khi khoi dong.
-    let no_browser = std::env::args().any(|a| a == "--no-browser");
-    let cfg = config::load()?;
+    let args: Vec<String> = std::env::args().collect();
+    let no_browser = args.iter().any(|a| a == "--no-browser");
+    // `--mode offline` / `--mode online` ghi de len gia tri trong lcoj.toml.
+    let cli_mode = config::parse_cli_mode(&args)?;
+    let mut cfg = config::load()?;
+    if let Some(m) = cli_mode {
+        println!("[config] dung che do tu dong lenh: --mode {m}");
+        cfg.mode = m;
+    }
     let pool = db::connect(&cfg.database).await?;
     println!("[db] da ket noi co so du lieu");
 
     let (events, _) = broadcast::channel::<String>(1024);
     let (queue, queue_rx) = mpsc::unbounded_channel::<i64>();
+    let tunnel_state: tunnel::TunnelShared = Arc::new(Mutex::new(tunnel::TunnelState::new(
+        &cfg.mode,
+        &cfg.tunnel_token,
+        &cfg.public_url,
+    )));
     let state: Shared = Arc::new(AppState {
         pool,
         cfg: cfg.clone(),
@@ -162,6 +177,7 @@ async fn main() -> anyhow::Result<()> {
         queue,
         sessions: Mutex::new(HashMap::new()),
         judge: judge::JudgeState::new(cfg.judge.parallel.max(1)),
+        tunnel: tunnel_state,
     });
 
     tokio::spawn(judge::worker(state.clone(), queue_rx));
@@ -172,6 +188,25 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("[server] dang chay tai http://{addr}  (thi sinh: /  bang diem: /ranking  giao vien: /admin  giam thi: /proctor)");
     print_lan_urls(addr.port());
+    if cfg.mode == "online" {
+        // Che do online: sao luu du lieu truoc khi mo cong Internet.
+        let pool = state.pool.clone();
+        tokio::spawn(async move {
+            if let Err(e) = db::backup_now(&pool).await {
+                println!("[db] sao luu that bai: {e}");
+            }
+        });
+        let t = state.tunnel.clone();
+        let port = addr.port();
+        tokio::spawn(async move {
+            if let Err(e) = tunnel::start(t, port).await {
+                println!("[tunnel] {e}");
+            }
+        });
+        println!("[server] che do ONLINE: Cloudflare Tunnel + cooldown nop bai {}s", cfg.submit_cooldown_secs);
+    } else {
+        println!("[server] che do OFFLINE: chi mang LAN, giam sat phong thi nghiem ngat");
+    }
     if !no_browser {
         open_default_browser(&format!("http://127.0.0.1:{}", addr.port()));
     }

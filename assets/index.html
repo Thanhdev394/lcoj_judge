@@ -354,7 +354,15 @@ function openSocket() {
 /* ---- Giam sat (anti-cheat): heartbeat 5 giay + canh bao co anh JPEG ----
    Webcam chi duoc yeu cau quyen khi ky thi bat `enable_webcam`; khi tat van
    giu phat hien chuyen tab (visibilitychange), roi cua so (blur). */
-function startProctor() {
+async function loadRuntimeMode() {
+  try {
+    const r = await fetch('/api/runtime');
+    if (!r.ok) return 'offline';
+    const d = await r.json();
+    return d.mode === 'online' ? 'online' : 'offline';
+  } catch (e) { return 'offline'; }
+}
+async function startProctor() {
   const beat = () => api('/api/proctor/heartbeat', { json: { hostname: location.hostname + ' / ' + (navigator.platform || '') } }).catch(() => {});
   beat(); setInterval(beat, 5000);
   const wantCam = contest && Number(contest.enable_webcam) === 1;
@@ -381,9 +389,17 @@ function startProctor() {
     } catch (e) { body = null; }
     fetch('/api/proctor/alert?note=' + encodeURIComponent(note), { method: 'POST', credentials: 'same-origin', body: body || undefined }).catch(() => {});
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) alertNow('Chuyển tab hoặc thu nhỏ trình duyệt'); });
-  window.addEventListener('blur', () => alertNow('Cửa sổ làm bài mất tiêu điểm'));
-  document.addEventListener('paste', () => alertNow('Dán nội dung vào trình duyệt'));
+  // Offline: canh bao chuyen tab / roi cua so / paste NGHIEM NGAT.
+  // Online: hoc sinh duoc tra cuu tai lieu -> tat canh bao chuyen tab,
+  // van giu webcam + heartbeat giam sat.
+  const mode = await loadRuntimeMode();
+  if (mode === 'offline') {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) alertNow('Chuyển tab hoặc thu nhỏ trình duyệt'); });
+    window.addEventListener('blur', () => alertNow('Cửa sổ làm bài mất tiêu điểm'));
+    document.addEventListener('paste', () => alertNow('Dán nội dung vào trình duyệt'));
+  } else {
+    console.log('[proctor] che do ONLINE: tat canh bao chuyen tab (giu webcam + heartbeat)');
+  }
 }
 
 requireLogin(document.getElementById('login'), null, async (user) => {

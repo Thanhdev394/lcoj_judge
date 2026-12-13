@@ -114,3 +114,78 @@ jobs:
           name: lcoj-judge-windows-x64
           path: target/x86_64-pc-windows-gnu/release/lcoj-judge.exe
           if-no-files-found: error
+
+      - name: Tai cloudflared.exe (Cloudflare, cho che do Online)
+        run: |
+          set -o pipefail
+          curl -fL --retry 3 --retry-delay 2 -o cloudflared.exe \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+          test -s cloudflared.exe || { echo "::error::tai cloudflared that bai"; exit 1; }
+          echo "cloudflared da tai: $(du -h cloudflared.exe | cut -f1)"
+
+      - name: Tao LCOJ-Offline.bat / LCOJ-Online.bat + HUONG_DAN_SU_DUNG.txt
+        run: |
+          printf '%s\r\n' '@echo off' 'REM LCOJ-Judge - che do OFFLINE (mang LAN phong may, giam sat nghiem ngat)' 'start "" "%~dp0lcoj-judge.exe" --mode offline' > LCOJ-Offline.bat
+          printf '%s\r\n' '@echo off' 'REM LCOJ-Judge - che do ONLINE (Cloudflare Tunnel, tra cuu tai lieu)' 'start "" "%~dp0lcoj-judge.exe" --mode online' > LCOJ-Online.bat
+          cat > HUONG_DAN_SU_DUNG.txt <<'TXT'
+          HUONG DAN SU DUNG LCOJ-JUDGE PORTABLE
+          ========================================
+
+          1. Yeu cau: Windows 10/11 64-bit, khong can cai dat gi them.
+
+          2. Giai nen tep LCOJ-Judge-Portable.zip vao mot thu muc (vi du C:\LCOJ).
+             Trong thu muc co: lcoj-judge.exe, cloudflared.exe,
+             LCOJ-Offline.bat, LCOJ-Online.bat, HUONG_DAN_SU_DUNG.txt.
+
+          3. Che do OFFLINE (mang LAN phong may - mat dinh):
+             - Ban chuot vao LCOJ-Offline.bat.
+             - Server chi mo cong tren 0.0.0.0:8080 - hoc sinh truy cap qua dia chi
+               http://<IP-may-giao-vien>:8080 (dia chi hien ngay cua so console).
+             - Giam sat phong thi NGHIEM NGAT: canh bao chuyen tab, roi cua so, dan noi dung.
+             - Khong can internet, khong can cloudflared.
+
+          4. Che do ONLINE (truycap tu Internet qua Cloudflare):
+             - Chay mot lan lenh (chi can 1 lan, khong can chay lai):
+                 cloudflared.exe tunnel login
+               va lenh tao token cho tunnel:
+                 cloudflared.exe tunnel create lcoj
+                 cloudflared.exe tunnel route dns lcoj tenmien-cua-ban.com
+                 cloudflared.exe tunnel token lcoj
+             - Mo trang admin (http://127.0.0.1:8080/admin) -> tab May cham ->
+               khu Ket noi Phong thi: dan token vao o Cloudflare Tunnel Token,
+               nhap Ten mien co dinh (Public URL), bam Luu cau hinh Tunnel,
+               roi bam Chuyen sang Online.
+             - Co the bat dau bang LCOJ-Online.bat truoc cung duoc.
+             - Khi Online: canh bao chuyen tab TAT (hoc sinh duoc tra cuu tai lieu),
+               van giu webcam + heartbeat; co cooldown nop bai (mac dinh 5 giay).
+
+          5. Sao luu du lieu:
+             - Moi lan chuyen sang Online, he tu tao backups\lcoj_backup_YYYYMMDD_HHMMSS.db
+               (giu 20 ban gan nhat).
+             - Trong admin tab May cham bam "Tai ban sao luu du lieu (lcoj.db)" de tai ngay.
+
+          6. Cau hinh luu trong tep lcoj.toml cung thu muc exe (mode, tunnel_token,
+             public_url, submit_cooldown_secs). Dong cua so console lai thi
+             cloudflared.exe cung bi dong (khong con tien trinh ngam).
+
+          7. Loi thuong gap:
+             - "Thieu file cloudflared.exe": dat cloudflared.exe cung thu muc voi lcoj-judge.exe.
+             - Tunnel khong len: kiem tra token con hieu luc, ten mien da trỏ dung IP.
+             - Port 8080 da bi chiem: dong truong khac hoac sua server.port trong lcoj.toml.
+          TXT
+          # cat heredoc giu indent cua YAML - bo dau tab dau dong
+          sed -i 's/^          //' HUONG_DAN_SU_DUNG.txt
+
+      - name: Dong goi LCOJ-Judge-Portable.zip
+        run: |
+          cp target/x86_64-pc-windows-gnu/release/lcoj-judge.exe .
+          zip -9 LCOJ-Judge-Portable.zip lcoj-judge.exe cloudflared.exe LCOJ-Offline.bat LCOJ-Online.bat HUONG_DAN_SU_DUNG.txt
+          unzip -l LCOJ-Judge-Portable.zip
+          test "$(unzip -l LCOJ-Judge-Portable.zip | grep -c ' lcoj-judge.exe\| cloudflared.exe\| LCOJ-Offline.bat\| LCOJ-Online.bat\| HUONG_DAN_SU_DUNG.txt')" -ge 5
+
+      - name: Upload artifact LCOJ-Judge-Portable.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCOJ-Judge-Portable
+          path: LCOJ-Judge-Portable.zip
+          if-no-files-found: error

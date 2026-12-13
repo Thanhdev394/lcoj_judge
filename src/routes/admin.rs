@@ -1964,6 +1964,190 @@ pub async fn school_logo(State(state): State<Shared>, Path(id): Path<i64>) -> Re
         .into_response())
 }
 
+// ---------------------------------------------------------------------------
+// Che do Offline / Online - Cloudflare Named Tunnel + sao luu du lieu
+// ---------------------------------------------------------------------------
+
+/// GET /api/admin/tunnel - trang thai hien tai (danh cho tab May cham).
+pub async fn tunnel_status(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let st = state
+        .tunnel
+        .lock()
+        .map_err(|_| ApiError::bad("tunnel state locked"))?;
+    Ok(Json(json!({
+        "mode": st.mode,
+        "status": st.status,
+        "public_url": st.public_url,
+        "configured_url": st.configured_url,
+        "token_set": !st.token.is_empty(),
+        "using_fallback": st.using_fallback,
+        "running": st.running,
+        "message": st.message,
+        "cloudflared_exists": crate::tunnel::cloudflared_exists(),
+        "cooldown_secs": if st.mode == "online" { state.cfg.submit_cooldown_secs } else { 0 },
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct TunnelModeReq {
+    pub mode: String,
+}
+
+/// POST /api/admin/tunnel/mode - chuyen doi nong offline <-> online.
+pub async fn tunnel_set_mode(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<TunnelModeReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let mode = req.mode.trim().to_lowercase();
+    if mode != "offline" && mode != "online" {
+        return Err(ApiError::bad("mode must be offline or online"));
+    }
+    {
+        let mut st = state
+            .tunnel
+            .lock()
+            .map_err(|_| ApiError::bad("tunnel state locked"))?;
+        st.mode = mode.clone();
+    }
+    // Luu vao lcoj.toml de lan sau khoi dong dung che do.
+    persist_config_key("mode", &mode)?;
+    if mode == "offline" {
+        crate::tunnel::stop(&state.tunnel).await;
+    } else {
+        // Moi lan chuyen sang online deu sao luu du lieu truoc.
+        if let Err(e) = crate::db::backup_now(&state.pool).await {
+            println!("[db] sao luu that bai: {e}");
+        }
+        let t = state.tunnel.clone();
+        let port = state.cfg.server.port;
+        tokio::spawn(async move {
+            if let Err(e) = crate::tunnel::start(t, port).await {
+                println!("[tunnel] {e}");
+            }
+        });
+    }
+    let st = state
+        .tunnel
+        .lock()
+        .map_err(|_| ApiError::bad("tunnel state locked"))?;
+    Ok(Json(json!({
+        "ok": true,
+        "mode": st.mode,
+        "status": st.status,
+        "message": st.message,
+        "public_url": st.public_url,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct TunnelConfigReq {
+    pub public_url: Option<String>,
+    pub tunnel_token: Option<String>,
+}
+
+/// POST /api/admin/tunnel/config - luu ten mien + token vao lcoj.toml.
+pub async fn tunnel_config(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<TunnelConfigReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let url = req
+        .public_url
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if !url.is_empty() && !url.starts_with("https://") {
+        return Err(ApiError::bad("public_url must start with https://"));
+    }
+    let token = req.tunnel_token.unwrap_or_default().trim().to_string();
+    persist_config_key("public_url", &url)?;
+    persist_config_key("tunnel_token", &token)?;
+    let restart = {
+        let mut st = state
+            .tunnel
+            .lock()
+            .map_err(|_| ApiError::bad("tunnel state locked"))?;
+        st.configured_url = url.clone();
+        st.token = token.clone();
+        if st.mode == "online" && !st.running {
+            // Tunnel dang loi (thieu token...) - khoi dong lai voi cau hinh moi.
+            true
+        } else if st.mode == "online" && st.running {
+            // Dang chay Quick Tunnel nhung da co token -> restart sang Named Tunnel.
+            !st.using_fallback && !token.is_empty()
+        } else {
+            false
+        }
+    };
+    if restart {
+        crate::tunnel::stop(&state.tunnel).await;
+        let t = state.tunnel.clone();
+        let port = state.cfg.server.port;
+        tokio::spawn(async move {
+            if let Err(e) = crate::tunnel::start(t, port).await {
+                println!("[tunnel] {e}");
+            }
+        });
+    }
+    Ok(Json(json!({"ok": true, "public_url": url, "token_set": !token.is_empty()})))
+}
+
+/// GET /api/admin/backup/download - tao ban sao luu moi va tai ve ngay.
+pub async fn backup_download(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> ApiResult<axum::response::Response> {
+    require_admin(&state, &headers)?;
+    let path = crate::db::backup_now(&state.pool).await?;
+    let bytes = std::fs::read(&path).map_err(|e| ApiError::bad(format!("doc ban sao luu that bai: {e}")))?;
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("lcoj.db")
+        .to_string();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{fname}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Ghi hoac thay mot khoa top-level trong lcoj.toml (tao tep neu chua co).
+fn persist_config_key(key: &str, value: &str) -> Result<(), ApiError> {
+    let path = std::path::Path::new("lcoj.toml");
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let next = crate::config::upsert_toml_key(&text, key, value);
+    std::fs::write(path, next).map_err(|e| ApiError::bad(format!("khong ghi duoc lcoj.toml: {e}")))
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/runtime - thong tin cong khai cho trang thi sinh (khong can login)
+// ---------------------------------------------------------------------------
+
+pub async fn runtime(State(state): State<Shared>) -> Json<Value> {
+    let st = state.tunnel.lock().unwrap_or_else(|e| e.into_inner());
+    Json(json!({
+        "mode": st.mode,
+        "status": st.status,
+        "public_url": st.public_url,
+        "cooldown_secs": if st.mode == "online" { state.cfg.submit_cooldown_secs } else { 0 },
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

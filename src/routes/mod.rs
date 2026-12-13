@@ -27,6 +27,8 @@ const PROCTOR_HTML: &str = include_str!("../../assets/proctor.html");
 const APP_CSS: &str = include_str!("../../assets/app.css");
 const APP_JS: &str = include_str!("../../assets/app.js");
 const LOGO_SVG: &str = include_str!("../../assets/logo.svg");
+// QR generator thu (khong CDN) cho admin: hien link phong thi de hoc sinh quet Zalo.
+const QRCODE_JS: &str = include_str!("../../assets/qrcode.js");
 
 /// Tra cuu tai nguyen tinh da nhung theo duong dan (khong co doc tep).
 fn asset(path: &str) -> Option<&'static str> {
@@ -38,6 +40,7 @@ fn asset(path: &str) -> Option<&'static str> {
         "app.css" => Some(APP_CSS),
         "app.js" => Some(APP_JS),
         "logo.svg" => Some(LOGO_SVG),
+        "qrcode.js" => Some(QRCODE_JS),
         _ => None,
     }
 }
@@ -189,6 +192,12 @@ pub fn router(state: Shared) -> Router {
         .route("/api/schools/:id/logo", get(admin::school_logo))
         .route("/api/admin/tickets.pdf", get(admin::tickets_pdf))
         .route("/api/admin/export.csv", get(admin::export_csv))
+        // Che do Offline / Online + Cloudflare Named Tunnel + sao luu du lieu.
+        .route("/api/admin/tunnel", get(admin::tunnel_status))
+        .route("/api/admin/tunnel/mode", post(admin::tunnel_set_mode))
+        .route("/api/admin/tunnel/config", post(admin::tunnel_config))
+        .route("/api/admin/backup/download", get(admin::backup_download))
+        .route("/api/runtime", get(admin::runtime))
         .fallback(static_handler)
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(state)

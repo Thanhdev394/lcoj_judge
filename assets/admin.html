@@ -61,6 +61,7 @@
       </div>
       <button id="c_save">Lưu kỳ thi này</button>
       <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
+      <button id="c_hsg" class="secondary">Mẫu luyện thi HSG (5 câu - Thang 20 điểm - 150 phút)</button>
       <span id="c_msg"></span>
     </div>
   </section>
@@ -391,6 +392,43 @@
 
   <!-- MAY CHAM (JUDGE) -->
   <section id="tab-judge" class="hidden">
+    <!-- KET NOI PHONG THI: OFFLINE / ONLINE + CLOUDFLARE NAMED TUNNEL -->
+    <div class="card" id="tunnel_card">
+      <h2>Kết nối Phòng thi (Offline LAN / Online Internet)</h2>
+      <div class="row">
+        <span class="muted">Chế độ hiện tại:</span>
+        <strong id="tn_mode">...</strong>
+        <button id="tn_switch" class="secondary">Chuyển sang Online</button>
+        <button id="tn_refresh" class="secondary">Làm mới</button>
+      </div>
+      <div id="tn_status" class="muted">Đang tải...</div>
+      <div class="row">
+        <label>Tên miền cố định (Public URL)
+          <input id="tn_url" size="36" placeholder="https://tenmien-cua-ban.trycloudflare.com">
+        </label>
+        <label>Cloudflare Tunnel Token
+          <input id="tn_token" type="password" size="36" placeholder="dán token tu lenh cloudflared tunnel login">
+        </label>
+        <button type="button" class="secondary" id="tn_token_toggle">Hiện token</button>
+        <button type="button" id="tn_save">Lưu cấu hình Tunnel</button>
+        <span id="tn_msg" class="muted"></span>
+      </div>
+      <div id="tn_public" class="hidden">
+        <div class="row">
+          <span>URL công khai (học sinh truy cập):</span>
+          <input id="tn_public_url" readonly size="46">
+          <button type="button" id="tn_copy" class="secondary">Copy Link Phòng Thi</button>
+        </div>
+        <div class="row" id="tn_qr_row">
+          <span class="muted">QR quét bằng Zalo:</span>
+          <div id="tn_qr"></div>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" id="tn_backup_dl" class="secondary">Tải bản sao lưu dữ liệu (lcoj.db)</button>
+        <span id="tn_backup_msg" class="muted"></span>
+      </div>
+    </div>
     <div class="card">
       <h2>Trạng thái máy chấm <button id="j_refresh" class="secondary">Làm mới</button>
         <button id="j_selftest" class="secondary">Self-Test (A+B)</button></h2>
@@ -410,6 +448,7 @@
   </section>
 </div>
 
+<script src="/qrcode.js"></script>
 <script src="/app.js"></script>
 <script>
 let cid = null, contests = [], tasks = [], editingTask = null;
@@ -423,7 +462,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'schools') loadSchools();
   if (b.dataset.tab === 'subs') loadSubs();
   if (b.dataset.tab === 'testcases') loadTestcaseTab();
-  if (b.dataset.tab === 'judge') loadJudge();
+  if (b.dataset.tab === 'judge') { loadJudge(); loadTunnel(); }
 });
 
 async function loadContests() {
@@ -640,6 +679,119 @@ async function loadJudge() {
   } catch (e) { $('j_tools').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
 }
 $('j_refresh').onclick = loadJudge;
+
+// ===== CHE DO OFFLINE / ONLINE + CLOUDFLARE TUNNEL =====
+const TN_STATUS_TEXT = {
+  stopped: 'Da dung (khong co cloudflared dang chay)',
+  starting: 'Dang khoi dong cloudflared...',
+  running: 'Dang chay - phong thi dang mo cong',
+  reconnecting: 'Mat ket noi - dang ket noi lai...',
+  missing: 'Thieu file cloudflared.exe',
+  error: 'Loi khoi dong cloudflared'
+};
+async function loadTunnel() {
+  try {
+    const d = await api('/api/admin/tunnel');
+    const online = d.mode === 'online';
+    $('tn_mode').textContent = online
+      ? 'Bản Online - Truy cập từ Internet'
+      : 'Bản Offline - Mạng LAN phòng máy';
+    $('tn_mode').className = online ? 'okmsg' : 'muted';
+    $('tn_switch').textContent = online ? 'Chuyển sang Offline' : 'Chuyển sang Online';
+    const st = TN_STATUS_TEXT[d.status] || d.status;
+    let extra = '';
+    if (!d.cloudflared_exists) {
+      extra = ' - Khong tim thay cloudflared.exe (dat cung thu muc voi lcoj-judge.exe)';
+    }
+    if (d.cooldown_secs > 0) {
+      extra += ' - cooldown nop bai ' + d.cooldown_secs + 's';
+    }
+    $('tn_status').textContent = 'Trang thai tunnel: ' + st +
+      (d.message ? ' | ' + d.message : '') + extra;
+    $('tn_url').value = d.configured_url || '';
+    $('tn_token').value = '';
+    $('tn_token').placeholder = d.token_set ? '(da luu token - nhap moi de doi)' : 'dán token tu lenh cloudflared tunnel login';
+    if (online && d.public_url) {
+      $('tn_public').classList.remove('hidden');
+      $('tn_public_url').value = d.public_url;
+      try { $('tn_qr').innerHTML = LCOJ_QR.svg(d.public_url, 5); }
+      catch (e) { $('tn_qr').innerHTML = '<span class="err">khong tao duoc QR: ' + esc(e.message) + '</span>'; }
+    } else {
+      $('tn_public').classList.add('hidden');
+      $('tn_qr').innerHTML = '';
+    }
+  } catch (e) { $('tn_status').textContent = 'Loi: ' + e.message; }
+}
+$('tn_refresh').onclick = loadTunnel;
+
+$('tn_switch').onclick = async () => {
+  const cur = $('tn_mode').textContent.indexOf('Online') >= 0 ? 'online' : 'offline';
+  const next = cur === 'online' ? 'offline' : 'online';
+  if (next === 'offline' &&
+      !confirm('Chuyen sang Offline? Cloudflared se bi dong, thi sinh chi con truy cap duoc qua mang LAN.')) return;
+  $('tn_msg').textContent = 'Dang chuyen che do...';
+  try {
+    const r = await api('/api/admin/tunnel/mode', { json: { mode: next } });
+    $('tn_msg').textContent = 'Da chuyen sang ' + r.mode;
+    setTimeout(loadTunnel, next === 'online' ? 2500 : 400);
+  } catch (e) { $('tn_msg').textContent = e.message; }
+};
+
+$('tn_token_toggle').onclick = () => {
+  const inp = $('tn_token');
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  $('tn_token_toggle').textContent = show ? 'An token' : 'Hiện token';
+};
+
+$('tn_save').onclick = async () => {
+  $('tn_msg').textContent = 'Dang luu...';
+  try {
+    const r = await api('/api/admin/tunnel/config', {
+      json: { public_url: $('tn_url').value.trim(), tunnel_token: $('tn_token').value }
+    });
+    $('tn_msg').textContent = r.ok ? 'Da luu cau hinh vao lcoj.toml' : 'Loi';
+    setTimeout(loadTunnel, r.ok ? 1200 : 0);
+  } catch (e) { $('tn_msg').textContent = e.message; }
+};
+
+$('tn_copy').onclick = async () => {
+  const url = $('tn_public_url').value;
+  if (!url) return;
+  try { await navigator.clipboard.writeText(url); $('tn_msg').textContent = 'Da copy: ' + url; }
+  catch (e) { $('tn_msg').textContent = url; }
+};
+
+$('tn_backup_dl').onclick = async () => {
+  $('tn_backup_msg').textContent = 'Dang tao ban sao luu...';
+  try {
+    const resp = await fetch('/api/admin/backup/download');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const cd = resp.headers.get('content-disposition') || '';
+    const m = cd.match(/filename="([^"]+)"/);
+    a.download = m ? m[1] : 'lcoj_backup.db';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $('tn_backup_msg').textContent = 'Da tai ' + a.download;
+  } catch (e) { $('tn_backup_msg').textContent = 'Loi: ' + e.message; }
+};
+
+// ===== MAU LUYEN THI HSG =====
+$('c_hsg').onclick = () => {
+  const pad = n => String(n).padStart(2, '0');
+  const fmt = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const start = new Date();
+  const end = new Date(Date.now() + 150 * 60 * 1000);
+  $('c_name').value = 'Luyện thi HSG (5 câu - Thang 20 điểm - 150 phút)';
+  $('c_start').value = fmt(start);
+  $('c_end').value = fmt(end);
+  $('c_k').value = 5;
+  say($('c_msg'), 'Da dien mau luyen thi HSG - nhan "Luu ky thi nay" de tao, roi them 5 cau bai (thang 20 diem)', false);
+};
 
 $('j_workers_set').onclick = async () => {
   try {
