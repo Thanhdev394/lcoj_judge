@@ -185,6 +185,268 @@ pub struct SubmitReq {
     pub code: String,
 }
 
+/// Thong tin telemetri cho HUD F1 (chi cua thi sinh dang xem tren bai nay).
+pub async fn task_hud(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    let s = require_user(&state, &headers)?;
+    let task = sqlx::query_as::<_, Task>(&format!("SELECT {TASK_COLS} FROM tasks WHERE id=?"))
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no task"))?;
+
+    // Danh sach weight tung subtask (empty neu khong che do subtask -> progress mode n=1).
+    let weights: Vec<f64> = if task.scoring_mode == "subtask" {
+        let wrows = sqlx::query(
+            "SELECT DISTINCT subtask, subtask_weight FROM testcases \
+             WHERE task_id=? AND subtask IS NOT NULL AND subtask_weight > 0 ORDER BY subtask",
+        )
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await?;
+        wrows
+            .iter()
+            .filter_map(|r| r.try_get::<Option<f64>, _>("subtask_weight").ok().flatten())
+            .filter(|w| *w > 0.0)
+            .collect()
+    } else {
+        vec![]
+    };
+    let n = if weights.is_empty() { 1 } else { weights.len() };
+
+    let total_tests: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM testcases WHERE task_id=?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+
+    // Bai nop cua toi tren bai nay.
+    let mine = sqlx::query_as::<_, Submission>(&format!(
+        "SELECT {SUB_COLS} FROM submissions WHERE task_id=? AND user_id=? ORDER BY id"
+    ))
+    .bind(id)
+    .bind(s.user_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let pending = mine
+        .iter()
+        .rev()
+        .find(|x| x.status == "PENDING" || x.status == "RUNNING");
+    let pending_id = pending.map(|p| p.id);
+
+    // Diem tot nhat moi subtask cua toi.
+    let mut max_sc: HashMap<i64, f64> = HashMap::new();
+    if !weights.is_empty() {
+        let rows = sqlx::query(
+            "SELECT COALESCE(tc.subtask,1) AS st, SUM(sr.score) AS sc \
+             FROM submission_results sr \
+             JOIN submissions s ON s.id=sr.submission_id \
+             LEFT JOIN testcases tc ON tc.id=sr.testcase_id \
+             WHERE s.task_id=? AND s.user_id=? \
+               AND s.status NOT IN ('PENDING','RUNNING','QUEUED') \
+             GROUP BY s.id, st",
+        )
+        .bind(id)
+        .bind(s.user_id)
+        .fetch_all(&state.pool)
+        .await?;
+        for r in rows.iter() {
+            let st: i64 = r.try_get("st").unwrap_or(1);
+            let sc: f64 = r.try_get::<Option<f64>, _>("sc").ok().flatten().unwrap_or(0.0);
+            let e = max_sc.entry(st).or_insert(0.0);
+            if sc > *e {
+                *e = sc;
+            }
+        }
+    }
+
+    // Nguoi dat day du diem subtask som nhat (fastest) - dung id submission de so sanh.
+    let mut fastest_sid: HashMap<i64, i64> = HashMap::new();
+    if !weights.is_empty() {
+        let times = sqlx::query(
+            "SELECT s.id AS sid, COALESCE(tc.subtask,1) AS st, SUM(sr.time_ms) AS tm, \
+                    SUM(sr.score) AS sc, MAX(COALESCE(tc.subtask_weight,0)) AS w \
+             FROM submissions s \
+             JOIN submission_results sr ON sr.submission_id=s.id \
+             LEFT JOIN testcases tc ON tc.id=sr.testcase_id \
+             WHERE s.task_id=? AND s.status NOT IN ('PENDING','RUNNING','QUEUED') \
+             GROUP BY s.id, st",
+        )
+        .bind(id)
+        .fetch_all(&state.pool)
+        .await?;
+        let mut best_tm: HashMap<i64, i64> = HashMap::new();
+        for r in times.iter() {
+            let sid: i64 = r.try_get("sid").unwrap_or(0);
+            let st: i64 = r.try_get("st").unwrap_or(1);
+            let tm: i64 = r.try_get::<Option<i64>, _>("tm").ok().flatten().unwrap_or(0);
+            let sc: f64 = r.try_get::<Option<f64>, _>("sc").ok().flatten().unwrap_or(0.0);
+            let w: f64 = r.try_get::<Option<f64>, _>("w").ok().flatten().unwrap_or(0.0);
+            if w > 0.0 && sc >= w - 1e-9 {
+                match best_tm.get(&st) {
+                    Some(&prev) if prev < tm => {}
+                    Some(&prev) if prev == tm => {
+                        // hoa thoi gian -> giua submission nho hon (som hon)
+                        if let Some(cur) = fastest_sid.get(&st) {
+                            if sid < *cur {
+                                fastest_sid.insert(st, sid);
+                            }
+                        }
+                    }
+                    _ => {
+                        best_tm.insert(st, tm);
+                        fastest_sid.insert(st, sid);
+                    }
+                }
+            }
+        }
+    }
+
+    // Tien do bai pending (neu dang chấm).
+    let pending_done: Option<i64> = if let Some(pid) = pending_id {
+        Some(
+            sqlx::query_scalar("SELECT COUNT(*) FROM submission_results WHERE submission_id=?")
+                .bind(pid)
+                .fetch_one(&state.pool)
+                .await?,
+        )
+    } else {
+        None
+    };
+
+    // Xay danh sach subtask state cho HUD.
+    let mut sub_states: Vec<Value> = Vec::with_capacity(weights.len());
+    for (i, &w) in weights.iter().enumerate() {
+        let st_idx = (i + 1) as i64;
+        let sc = max_sc.get(&st_idx).copied().unwrap_or(0.0);
+        let my_fast = fastest_sid.get(&st_idx).map(|sid| {
+            mine.iter().any(|m| m.id == *sid)
+        }).unwrap_or(false);
+        let state_s = if mine.is_empty() {
+            "none"
+        } else if sc >= w - 1e-9 {
+            if my_fast {
+                "fastest"
+            } else {
+                "ac"
+            }
+        } else if pending_done.is_some() {
+            // Dang chấm bai moi -> vang neu chua du diem.
+            "pending"
+        } else if sc > 0.0 {
+            "partial"
+        } else {
+            "wrong"
+        };
+        sub_states.push(json!({
+            "i": i + 1,
+            "weight": w,
+            "score": sc,
+            "state": state_s,
+        }));
+    }
+
+    // Progress mode (n<=1): ty le test da cham / da dat.
+    let progress = {
+        let best_sub = mine
+            .iter()
+            .filter(|x| !matches!(x.status.as_str(), "PENDING" | "RUNNING" | "QUEUED"))
+            .max_by_key(|x| x.id);
+        if let Some(bs) = best_sub {
+            let row = sqlx::query(
+                "SELECT COUNT(*) AS done, \
+                        SUM(CASE WHEN score >= 1.0 THEN 1 ELSE 0 END) AS passed \
+                 FROM submission_results WHERE submission_id=?",
+            )
+            .bind(bs.id)
+            .fetch_one(&state.pool)
+            .await?;
+            let done: i64 = row.try_get("done").unwrap_or(0);
+            let passed: i64 = row.try_get::<Option<i64>, _>("passed").ok().flatten().unwrap_or(0);
+            json!({ "done": done, "passed": passed, "total": total_tests })
+        } else if let Some(pid) = pending_id {
+            let done: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM submission_results WHERE submission_id=?")
+                    .bind(pid)
+                    .fetch_one(&state.pool)
+                    .await?;
+            json!({ "done": done, "passed": 0, "total": total_tests })
+        } else {
+            json!({ "done": 0, "passed": 0, "total": total_tests })
+        }
+    };
+
+    // Tong diem song cua toi (khong phu thuoc freeze): sum max subtask hoac diem bai tot nhat.
+    let live_total: f64 = if !weights.is_empty() {
+        max_sc.values().sum()
+    } else {
+        mine.iter()
+            .filter(|x| !matches!(x.status.as_str(), "PENDING" | "RUNNING" | "QUEUED"))
+            .map(|x| x.score)
+            .fold(0.0f64, f64::max)
+    };
+
+    // Bang diem (rank/gap/logo/frozen) - thi sinh xem ban cong khai (show_frozen=false).
+    let contest = resolve_contest(&state.pool, Some(task.contest_id)).await?;
+    let k = contest.admit_k.max(0);
+    let board = super::ranking::compute_board(&state.pool, contest, k, false).await?;
+    let me = board.rows.iter().find(|r| r.user_id == s.user_id).cloned();
+    // Rank/logo lay tu bang (co the frozen); diem hien thi dung live_total de cap nhat khi dang chấm.
+    let rank = me.as_ref().map(|r| r.rank);
+    let school_logo = me.as_ref().map(|r| r.school_logo.clone()).filter(|s| !s.is_empty());
+
+    let mut gap = Value::Null;
+    let mut leader = Value::Null;
+    if let Some(ref m) = me {
+        if let Some(first) = board.rows.first() {
+            leader = json!({
+                "rank": first.rank,
+                "total_score": first.total,
+                "name": if first.full_name.is_empty() { first.username.clone() } else { first.full_name.clone() },
+            });
+            if first.user_id != m.user_id {
+                if let Some(idx) = board.rows.iter().position(|r| r.user_id == m.user_id) {
+                    if idx > 0 {
+                        let above = &board.rows[idx - 1];
+                        gap = json!({
+                            "to_rank": above.rank,
+                            "diff": (m.total - above.total).round(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let now = now_ts();
+    let pending_info = pending.map(|p| {
+        json!({
+            "id": p.id,
+            "lang": p.language,
+            "since_ts": p.created_ts,
+            "elapsed_secs": (now - p.created_ts).max(0),
+        })
+    });
+
+    Ok(Json(json!({
+        "task_id": id,
+        "scoring_mode": task.scoring_mode,
+        "n": n,
+        "max_score": task.max_score,
+        "subtasks": sub_states,
+        "progress": progress,
+        "pending": pending_info,
+        "total_score": live_total,
+        "rank": rank,
+        "school_logo": school_logo,
+        "gap": gap,
+        "leader": leader,
+        "frozen": board.frozen,
+    })))
+}
+
 pub async fn submit(
     State(state): State<Shared>,
     headers: HeaderMap,

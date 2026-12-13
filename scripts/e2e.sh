@@ -481,6 +481,86 @@ gen_one 'print(sum(map(int, input().split())))' '1 2 3
 ' 'auto' 4 'line' 4
 
 # ---------------------------------------------------------------------------
+# 15b. Testgen Xau ky tu: sample khong phai so, max_val null, 2 subtask (1000 / 200000)
+# ---------------------------------------------------------------------------
+str_payload=$(python3 - <<'PYEOF'
+import json
+code = """
+#include <iostream>
+#include <cstdio>
+#include <cctype>
+#include <string>
+#include <vector>
+#include <algorithm>
+using namespace std;
+int main(){
+  string s;
+  getline(cin, s);
+  vector<string> w; string cur;
+  for (char c : s) {
+    if (isspace((unsigned char)c)) { if (!cur.empty()) { w.push_back(cur); cur.clear(); } }
+    else cur.push_back(c);
+  }
+  if (!cur.empty()) w.push_back(cur);
+  for (size_t i = 0; i < w.size(); i++) {
+    string r = w[i]; reverse(r.begin(), r.end());
+    bool pal = true;
+    for (size_t k = 0; k < w[i].size(); k++)
+      if (tolower((unsigned char)w[i][k]) != tolower((unsigned char)r[k])) { pal = false; break; }
+    if (pal) for (char &ch : r) ch = (char)toupper((unsigned char)ch);
+    if (i) putchar('-');
+    fputs(r.c_str(), stdout);
+  }
+  putchar('\\n');
+  return 0;
+}
+"""
+print(json.dumps({
+    "code_chuan": code,
+    "language": "cpp",
+    "sample_inp": "  Lao cai  LcL  ",
+    "sample_out": "oaL-iac-LCL",
+    "max_n": 1000,
+    "max_val": None,
+    "min_val": None,
+    "num_tests": 8,
+    "structure_hint": "auto",
+    "subtasks": [
+        {"num_tests": 6, "weight": 50, "max_n": 1000, "min_val": None, "max_val": None, "special": "general"},
+        {"num_tests": 6, "weight": 50, "max_n": 200000, "min_val": None, "max_val": None, "special": "general"},
+    ],
+}))
+PYEOF
+)
+str=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$str_payload" "$BASE/api/admin/tasks/$upt_id/testgen") || fail "testgen xau that bai"
+str_shape=$(echo "$str" | json_get 'd["shape"]')
+case "$str_shape" in
+  string_line|string_token|string_lines) ;;
+  *) fail "testgen xau shape=$str_shape (ky vong string_*)" ;;
+esac
+str_n=$(echo "$str" | json_get 'len(d["tests"])')
+[ "$str_n" -ge 8 ] || fail "testgen xau chi tao $str_n test"
+str_max=$(echo "$str" | json_get 'max(t["input_bytes"] for t in d["tests"])')
+python3 -c "import sys; n=int(sys.argv[1]); assert 200000 <= n <= 200016, n" "$str_max" \
+  || fail "test xau lon nhat=$str_max (ky vong ~200000)"
+int_null=$(python3 -c '
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+print(json.dumps({
+    "code_chuan": (root / "testdata/code_chuan.cpp").read_text(encoding="utf-8"),
+    "language": "cpp",
+    "sample_inp": (root / "testdata/sample.inp").read_text(encoding="utf-8"),
+    "sample_out": (root / "testdata/sample.out").read_text(encoding="utf-8"),
+    "max_n": 100, "max_val": None, "min_val": None,
+    "num_tests": 5, "structure_hint": "auto",
+}))' "$ROOT")
+curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$int_null" "$BASE/api/admin/tasks/$upt_id/testgen" >/dev/null \
+  || fail "testgen so max_val null that bai"
+log "testgen xau OK: shape=$str_shape, $str_n test, max_bytes=$str_max; so max_val null OK"
+
+# ---------------------------------------------------------------------------
 # 16. Dong bo 2 chieu sample_input / sample_output voi tab Tu sinh test
 # ---------------------------------------------------------------------------
 curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
@@ -1411,5 +1491,70 @@ curl -sf "$BASE/" | grep -q 'vendor/katex/katex.min.js' || fail "index.html chua
 curl -sf "$BASE/admin" | grep -q 'vendor/katex/katex.min.js' || fail "admin.html chua nhung katex"
 curl -sf "$BASE/app.js" | grep -q 'lcojRenderMath' || fail "app.js thieu lcojRenderMath"
 log "Y4: KaTeX css/js/auto-render/fonts phuc vu 200 + nhung vao HTML OK"
+
+# Y5. F1 Telemetri HUD: cau truc HTML/CSS/JS + 3 che do sector + FROZEN + API.
+curl -sf "$BASE/" | grep -q 'id="f1hud"' || fail "index.html thieu #f1hud"
+curl -sf "$BASE/" | grep -q 'mountF1Hud' || fail "index.html thieu mountF1Hud"
+curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-progress' || fail "app.js thieu che do progress n<=1"
+curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-cols' || fail "app.js thieu che do 2..5 cot"
+curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-collapsed' || fail "app.js thieu che do n>5 gon"
+curl -sf "$BASE/app.js" | grep -q 'FROZEN' || fail "app.js thieu FROZEN khi scoreboard freeze"
+curl -sf "$BASE/app.js" | grep -q '#a855f7' || fail "app.js thieu mau muc tim sector"
+curl -sf "$BASE/app.js" | grep -q '/ranking' || fail "app.js header khong mo /ranking"
+curl -sf "$BASE/app.css" | grep -q '#e2e5ec' || fail "app.css thieu mau header #e2e5ec"
+curl -sf "$BASE/app.css" | grep -q '#191b22' || fail "app.css thieu mau body #191b22"
+curl -sf "$BASE/app.css" | grep -q '.f1hud-collapsed' || fail "app.css thieu collapsed"
+# Khong emoji trang tri trong vung F1 HUD.
+curl -sf "$BASE/" > "$WORK/index_check.html" || fail "tai index.html that bai"
+python3 - "$WORK/index_check.html" << 'PYEOF'
+import re, sys
+html = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+i = html.find('id="f1hud"')
+assert i >= 0, "thieu f1hud"
+region = html[i:i+2500]
+if re.search(r"[\U0001F300-\U0001FAFF]", region):
+    sys.exit("emoji trong f1hud")
+print("f1hud khong co emoji OK")
+PYEOF
+# API HUD: 401 khi chua dang nhap (khong lo du lieu).
+hud_code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/tasks/1/hud")
+[ "$hud_code" = "401" ] || fail "GET /api/tasks/1/hud khong 401 khi anonymous (nhan $hud_code)"
+# Dang nhap cookie roi goi HUD -> 200 + JSON co n/subtasks/total_score/frozen.
+HUD_JAR="$WORK/hud.jar"
+hud_code=$(curl -s -o "$WORK/hud_login.json" -w '%{http_code}' -c "$HUD_JAR" -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$stu_user\",\"password\":\"$stu_pass\"}" "$BASE/api/login")
+[ "$hud_code" = "200" ] || fail "dang nhap cho HUD that bai ($hud_code)"
+# Lay task id dau tien tu danh sach bai (da login).
+tasks_json=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks") || fail "GET /api/tasks that bai"
+task_hud_id=$(echo "$tasks_json" | json_get 'd["tasks"][0]["id"]')
+[ -n "$task_hud_id" ] || fail "khong co task nao de test HUD"
+hud_code=$(curl -s -o "$WORK/hud.json" -w '%{http_code}' -b "$HUD_JAR" "$BASE/api/tasks/$task_hud_id/hud")
+[ "$hud_code" = "200" ] || fail "GET /api/tasks/:id/hud HTTP $hud_code: $(cat "$WORK/hud.json")"
+python3 - "$WORK/hud.json" << 'PYEOF'
+import json, sys
+hud = json.load(open(sys.argv[1]))
+for key in ("n", "subtasks", "progress", "total_score", "rank", "frozen", "gap"):
+    assert key in hud, f"hud thieu key {key}"
+assert isinstance(hud["n"], int) and hud["n"] >= 1, f"n sai: {hud['n']}"
+if hud["n"] == 1:
+    assert "total" in hud["progress"], "progress mode thieu total"
+else:
+    assert len(hud["subtasks"]) == hud["n"], f"subtasks {len(hud['subtasks'])} != n {hud['n']}"
+    for s in hud["subtasks"]:
+        assert s["state"] in ("none", "pending", "ac", "partial", "wrong", "fastest"), f"state sai {s['state']}"
+print("HUD API OK n=", hud["n"], "frozen=", hud["frozen"], "rank=", hud["rank"])
+PYEOF
+# Freeze: HUD phai bao frozen=true va khong lo diem moi cua nguoi khac qua gap.
+curl -sf -b "$ADMIN_JAR" -X POST "$BASE/api/admin/contests/$cid_e2e/freeze" >/dev/null \
+  || fail "freeze cho HUD test that bai"
+hud_frozen=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks/$task_hud_id/hud" | json_get 'd["frozen"]')
+[ "$hud_frozen" = "True" ] || fail "HUD frozen=True khi scoreboard dong bang (nhan $hud_frozen)"
+# Rank van hien (khoa cong khai), nhung FE hien FROZEN o gap - kiem tra string trong JS.
+curl -sf "$BASE/app.js" | grep -q "gapEl.textContent = 'FROZEN'" || fail "app.js khong dat FROZEN vao gap khi freeze"
+curl -sf -b "$ADMIN_JAR" -X POST "$BASE/api/admin/contests/$cid_e2e/unfreeze" >/dev/null \
+  || fail "unfreeze sau HUD test that bai"
+hud_frozen2=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks/$task_hud_id/hud" | json_get 'd["frozen"]')
+[ "$hud_frozen2" = "False" ] || fail "HUD frozen=False sau unfreeze (nhan $hud_frozen2)"
+log "Y5: F1 HUD HTML/CSS/JS 3 che do sector + FROZEN + API /api/tasks/:id/hud OK"
 
 log "TOAN BO E2E PASS"

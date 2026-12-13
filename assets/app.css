@@ -723,3 +723,195 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
   justify-content: space-between;
   margin-bottom: 6px;
 }
+
+/* ------------------------------------------------------------------ */
+/* F1 Telemetri HUD (goc duoi phai)                                    */
+/* ------------------------------------------------------------------ */
+.f1hud {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  width: 272px;
+  z-index: 9000;
+  font-family: "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+  border: 1px solid #0a0b0e;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  user-select: none;
+  color: #e8eaee;
+}
+.f1hud[hidden] { display: none !important; }
+
+/* --- Header bac --- */
+.f1hud-head {
+  display: flex;
+  align-items: stretch;
+  background: #e2e5ec;
+  min-height: 42px;
+  cursor: pointer;
+  border-bottom: 1px solid #0a0b0e;
+}
+.f1hud-rank {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 46px;
+  padding: 0 8px;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 20px;
+  color: #111318;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+.f1hud-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-left: 1px solid #0a0b0e;
+  border-right: 1px solid #0a0b0e;
+  background: #111318;
+  flex: 0 0 auto;
+}
+.f1hud-name {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 15px;
+  letter-spacing: 0.4px;
+  color: #111318;
+  text-transform: uppercase;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.f1hud-lang {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  padding: 0 8px;
+  background: #121318;
+  color: #ef4444;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  border-left: 1px solid #0a0b0e;
+}
+.f1hud-toggle {
+  width: 28px;
+  border: none;
+  border-left: 1px solid #0a0b0e;
+  background: #c8ccd4;
+  color: #111318;
+  font-weight: 800;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+.f1hud-toggle:hover { background: #b4b9c2; }
+
+/* --- Body so lon --- */
+.f1hud-body {
+  background: #191b22;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid #0a0b0e;
+  text-align: right;
+}
+.f1hud-gap {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9aa3b2;
+  letter-spacing: 0.4px;
+  min-height: 14px;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+.f1hud-gap.f1hud-frozen { color: #eab308; letter-spacing: 1.5px; }
+.f1hud-score {
+  font-size: 40px;
+  font-weight: 800;
+  font-style: italic;
+  color: #ffffff;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+}
+.f1hud-score.f1hud-timer { color: #22c55e; font-size: 34px; }
+
+/* --- Sector --- */
+.f1hud-secs {
+  background: #13151b;
+  padding: 8px 10px 10px;
+}
+.f1hud-prog-label {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+.f1hud-prog-bar {
+  height: 5px;
+  background: #0c0d12;
+  border: 1px solid #0a0b0e;
+  overflow: hidden;
+}
+.f1hud-prog-bar i {
+  display: block;
+  height: 100%;
+  background: #22c55e;
+  transition: width 0.35s ease;
+}
+.f1hud-secs.f1hud-mode-progress { padding-bottom: 12px; }
+
+.f1hud-mode-cols,
+.f1hud-mode-collapsed {
+  display: flex;
+  gap: 6px;
+}
+.f1hud-sec {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.f1hud-sec span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #cbd5e1;
+  text-transform: uppercase;
+}
+.f1hud-sec i {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: #cbd5e1;
+  transition: background 0.25s ease;
+}
+.f1hud-sec[data-state="fastest"] span { color: #a855f7; }
+.f1hud-sec[data-state="ac"] span { color: #22c55e; }
+.f1hud-sec[data-state="pending"] span,
+.f1hud-sec[data-state="partial"] span { color: #eab308; }
+.f1hud-sec[data-state="wrong"] span { color: #ef4444; }
+.f1hud-sec[data-state="none"] span { color: #6b7280; }
+.f1hud-sec-mid { cursor: help; }
+
+/* --- Collapsed: chi header + so lon, an sector --- */
+.f1hud-collapsed .f1hud-secs { display: none; }
+.f1hud-collapsed { width: 272px; }
+
+@media (max-width: 640px) {
+  .f1hud { width: 220px; right: 8px; bottom: 8px; }
+  .f1hud-score { font-size: 30px; }
+  .f1hud-name { font-size: 12px; }
+}

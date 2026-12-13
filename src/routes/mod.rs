@@ -163,6 +163,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/contest", get(contest::current))
         .route("/api/tasks", get(contest::list_tasks))
         .route("/api/tasks/:id/statement", get(contest::statement))
+        .route("/api/tasks/:id/hud", get(contest::task_hud))
         .route("/api/submit", post(contest::submit))
         .route("/api/submissions", get(contest::my_submissions))
         .route("/api/submissions/:id", get(contest::submission_detail))
@@ -271,5 +272,51 @@ mod tests {
     async fn katex_unknown_path_404() {
         let (s, _, _) = get_asset("/vendor/katex/no-such-file.woff2").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    /// F1 HUD: cau truc HTML + CSS + JS du cac che do sector va freeze.
+    #[test]
+    fn f1_hud_structure_three_modes_and_freeze() {
+        // HTML: the HUD + id can thiet.
+        assert!(INDEX_HTML.contains("id=\"f1hud\""), "thieu #f1hud");
+        assert!(INDEX_HTML.contains("id=\"f1hud-head\""), "thieu #f1hud-head");
+        assert!(INDEX_HTML.contains("id=\"f1hud-rank\""), "thieu #f1hud-rank");
+        assert!(INDEX_HTML.contains("id=\"f1hud-logo\""), "thieu #f1hud-logo");
+        assert!(INDEX_HTML.contains("id=\"f1hud-name\""), "thieu #f1hud-name");
+        assert!(INDEX_HTML.contains("id=\"f1hud-lang\""), "thieu #f1hud-lang");
+        assert!(INDEX_HTML.contains("id=\"f1hud-toggle\""), "thieu #f1hud-toggle");
+        assert!(INDEX_HTML.contains("id=\"f1hud-score\""), "thieu #f1hud-score");
+        assert!(INDEX_HTML.contains("id=\"f1hud-gap\""), "thieu #f1hud-gap");
+        assert!(INDEX_HTML.contains("id=\"f1hud-secs\""), "thieu #f1hud-secs");
+        // Mount chi khi dang nhap.
+        assert!(INDEX_HTML.contains("mountF1Hud"), "thieu goi mountF1Hud");
+        // Header -> /ranking.
+        assert!(INDEX_HTML.contains("/ranking") || APP_JS.contains("/ranking"), "thieu link /ranking");
+
+        // JS: 3 che do sector + FROZEN + mau.
+        assert!(APP_JS.contains("f1hud-mode-progress"), "thieu che do progress n<=1");
+        assert!(APP_JS.contains("f1hud-mode-cols"), "thieu che do 2..5 cot");
+        assert!(APP_JS.contains("f1hud-mode-collapsed"), "thieu che do n>5 gon");
+        assert!(APP_JS.contains("FROZEN"), "thieu nhan FROZEN khi freeze");
+        assert!(APP_JS.contains("#a855f7"), "thieu mau muc tim");
+        assert!(APP_JS.contains("#22c55e"), "thieu mau xanh");
+        assert!(APP_JS.contains("#eab308"), "thieu mau vang");
+        assert!(APP_JS.contains("#ef4444"), "thieu mau do");
+        assert!(APP_JS.contains("#cbd5e1"), "thieu mau bac");
+        assert!(APP_JS.contains("PROGRESS"), "thieu nhan PROGRESS x/y");
+        // Khong emoji trang tri.
+        assert!(!INDEX_HTML.contains("🏁") && !INDEX_HTML.contains("🏎"), "emoji trong HTML");
+
+        // CSS: mau header/body/sector + vi tri fixed.
+        assert!(APP_CSS.contains(".f1hud"), "thieu class .f1hud");
+        assert!(APP_CSS.contains("#e2e5ec"), "thieu mau header #e2e5ec");
+        assert!(APP_CSS.contains("#191b22"), "thieu mau body #191b22");
+        assert!(APP_CSS.contains("#13151b"), "thieu mau sector #13151b");
+        assert!(APP_CSS.contains("position: fixed"), "thieu fixed position");
+        assert!(APP_CSS.contains(".f1hud-collapsed"), "thieu collapsed");
+        // 3 mode CSS.
+        assert!(APP_CSS.contains("f1hud-mode-progress"), "CSS thieu progress");
+        assert!(APP_CSS.contains("f1hud-mode-cols"), "CSS thieu cols");
+        assert!(APP_CSS.contains("f1hud-mode-collapsed"), "CSS thieu collapsed");
     }
 }
