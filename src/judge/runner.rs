@@ -172,8 +172,12 @@ fn execute_case_blocking(
         let op = case_dir.join(&io.output_file);
         output_limit = file_exceeds(&op, max_output_bytes);
         output = read_capped(&op, max_output_bytes);
-    }
-    if !output_limit {
+        // File mode nhung khong ghi gi ra file -> doc stdout lam phuong an phu.
+        if output.is_empty() && !output_limit {
+            output_limit = file_exceeds(&stdout_path, max_output_bytes);
+            output = read_capped(&stdout_path, max_output_bytes);
+        }
+    } else {
         output_limit = file_exceeds(&stdout_path, max_output_bytes);
         output = read_capped(&stdout_path, max_output_bytes);
     }
