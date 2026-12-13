@@ -61,6 +61,7 @@ mod tests {
             enable_webcam: 0,
             freeze_minutes: 0,
             is_frozen: 0,
+            freeze_at: None,
         };
         let cell = BoardCell {
             state: "ac".into(),
@@ -94,6 +95,8 @@ mod tests {
             rows: vec![mk(1, "A, B", true), mk(1, "C", true)],
             pending_count: 0,
             tie_warning: true,
+            frozen: false,
+            freeze_label: String::new(),
         };
         let bytes = build_csv(&board);
         assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);

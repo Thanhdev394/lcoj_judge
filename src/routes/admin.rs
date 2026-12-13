@@ -185,7 +185,7 @@ pub async fn judge_status(State(state): State<Shared>, headers: HeaderMap) -> Ap
         sqlx::query("SELECT COUNT(*) FROM submissions WHERE status='PENDING' OR status='RUNNING'")
             .fetch_one(&state.pool)
             .await
-            .map(|r| r.try_get::<i64>(0).unwrap_or(0))
+            .map(|r| r.try_get::<i64, _>(0).unwrap_or(0))
             .unwrap_or(0);
     let avg_ms = if stats.judged_total > 0 {
         stats.time_sum_ms / stats.judged_total

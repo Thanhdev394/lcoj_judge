@@ -262,7 +262,7 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         let expected: Vec<u8> = data.try_get("output_data")?;
 
         let case_dir = work.path().join(format!("t{idx}"));
-        let run = execute_case(&prog, &io, input, tl, ml, cfg.judge.max_output_bytes, case_dir).await;
+        let run = execute_case(&prog, &io, input.clone(), tl, ml, cfg.judge.max_output_bytes, case_dir).await;
         let (verdict, time_ms, mem_kb, message, points) = match run {
             Err(e) => ("RTE".to_string(), 0i64, 0i64, e, 0f64),
             Ok(r) => match r.verdict {
@@ -495,6 +495,7 @@ int main(){ freopen("BAI1.INP","r",stdin); freopen("BAI1.OUT","w",stdout); retur
     #[test]
     fn freeze_boundary_modes() {
         use crate::models::Contest;
+        use crate::routes::ranking::freeze_boundary;
         let base = Contest {
             id: 1,
             name: "t".into(),
