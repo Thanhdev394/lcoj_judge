@@ -30,6 +30,7 @@
     <button data-tab="testcases">Quản lý test</button>
     <button data-tab="testgen">Tự sinh test</button>
     <button data-tab="users">Thí sinh</button>
+    <button data-tab="schools">Đơn vị (Trường)</button>
     <button data-tab="export">Xuất kết quả</button>
     <button data-tab="subs">Bài nộp</button>
     <button data-tab="judge">Máy chấm (Judge)</button>
@@ -246,10 +247,11 @@
         <label>Số lượng N <input id="u_n" type="number" min="1" value="30"></label>
         <label>Bắt đầu từ <input id="u_start" type="number" value="1"></label>
         <label>Lớp (tùy chọn) <input id="u_class" size="10"></label>
+        <label>Đơn vị (Trường) <select id="u_school"><option value="">-- Không gán --</option></select></label>
         <button id="u_gen">Tạo tài khoản</button>
       </div>
       <h3>Nạp danh sách từ Excel (.xlsx)</h3>
-      <p class="muted">Cột hỗ trợ: SBD (tùy chọn), "Họ và tên" hoặc "Họ đệm" + "Tên", "Lớp". Dòng gộp ô được bỏ qua. Thiếu SBD sẽ tự cấp theo tiền tố và số bắt đầu ở trên.</p>
+      <p class="muted">Cột hỗ trợ: SBD (tùy chọn), "Họ và tên" hoặc "Họ đệm" + "Tên", "Lớp", "Đơn vị"/"Trường" (tên phải trùng danh mục Đơn vị để tự gán; thiếu thì dùng đơn vị chọn ở trên). Dòng gộp ô được bỏ qua. Thiếu SBD sẽ tự cấp theo tiền tố và số bắt đầu ở trên.</p>
       <div class="row">
         <input type="file" id="u_file" accept=".xlsx">
         <button id="u_import">Nạp Excel</button>
@@ -271,7 +273,49 @@
     </div>
     <div class="card">
       <h2>Danh sách tài khoản <button id="u_reload" class="secondary">Tải lại</button></h2>
-      <table class="compact" id="userTable"><thead><tr><th>SBD</th><th>Họ tên</th><th>Lớp</th><th>Vai trò</th><th>Mật khẩu ban đầu</th></tr></thead><tbody></tbody></table>
+      <table class="compact" id="userTable"><thead><tr><th>SBD</th><th>Họ tên</th><th>Lớp</th><th>Đơn vị</th><th>Vai trò</th><th>Mật khẩu ban đầu</th><th>Hành động</th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <!-- Modal quan ly tai khoan: sua / doi mat khau / xoa -->
+    <div id="u_modal" class="u-modal hidden">
+      <div class="u-modal-box">
+        <h3 id="u_modal_title"></h3>
+        <div id="u_modal_body"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="u_modal_ok">Lưu</button>
+          <button id="u_modal_cancel" class="secondary">Hủy</button>
+          <span id="u_modal_msg" class="muted"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DON VI (TRUONG) -->
+  <section id="tab-schools" class="hidden">
+    <div class="card">
+      <div class="pane-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <h2>Danh mục đơn vị (trường)</h2>
+        <button id="sc_add">Thêm đơn vị</button>
+      </div>
+      <table class="compact" id="schoolTable"><thead><tr><th style="width:50px">STT</th><th style="width:56px">Logo</th><th>Tên</th><th style="width:110px">Số thí sinh</th><th style="width:150px">Thao tác</th></tr></thead><tbody id="school_rows"></tbody></table>
+      <p class="muted">Thí sinh liên kết qua đơn vị khi tạo N, nạp Excel (cột "Đơn vị"/"Trường") hoặc sửa tài khoản. Xóa đơn vị sẽ bỏ gán (không xóa thí sinh).</p>
+      <div id="sc_msg"></div>
+    </div>
+
+    <div id="sc_modal" class="u-modal hidden">
+      <div class="u-modal-box">
+        <h3 id="sc_modal_title"></h3>
+        <div class="row"><label>Tên đơn vị <input id="sc_name" size="34" maxlength="100"></label></div>
+        <div class="row"><label>URL logo <input id="sc_logo_url" size="44" placeholder="https://..."></label></div>
+        <div class="row"><label>Hoặc tải ảnh <input type="file" id="sc_logo_file" accept="image/*"></label>
+          <button type="button" class="secondary" id="sc_logo_clear">Bỏ ảnh đã tải</button></div>
+        <div class="row"><img id="sc_logo_prev" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:50%;border:1px solid #ddd;display:none"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="sc_modal_ok">Lưu</button>
+          <button id="sc_modal_cancel" class="secondary">Hủy</button>
+          <span id="sc_modal_msg" class="muted"></span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -332,6 +376,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
   if (b.dataset.tab === 'users') loadUsers();
+  if (b.dataset.tab === 'schools') loadSchools();
   if (b.dataset.tab === 'subs') loadSubs();
   if (b.dataset.tab === 'testcases') loadTestcaseTab();
   if (b.dataset.tab === 'judge') loadJudge();
@@ -829,7 +874,7 @@ function accountsTable(list) {
 }
 $('u_gen').onclick = async () => {
   try {
-    const r = await api('/api/admin/users/generate', { json: { prefix: $('u_prefix').value, n: +$('u_n').value, start: +$('u_start').value, class_name: $('u_class').value } });
+    const r = await api('/api/admin/users/generate', { json: { prefix: $('u_prefix').value, n: +$('u_n').value, start: +$('u_start').value, class_name: $('u_class').value, school_id: $('u_school').value ? +$('u_school').value : null } });
     say($('u_msg'), 'Yêu cầu ' + r.requested + ', đã tạo ' + r.created + ', bỏ qua ' + r.skipped + ' (đã tồn tại).');
     $('u_new').innerHTML = accountsTable(r.accounts); loadUsers();
   } catch (e) { say($('u_msg'), e.message, true); }
@@ -838,7 +883,8 @@ $('u_import').onclick = async () => {
   const f = $('u_file').files[0];
   if (!f) { say($('u_msg'), 'Hãy chọn tệp .xlsx', true); return; }
   try {
-    const q = '?prefix=' + encodeURIComponent($('u_prefix').value) + '&start=' + (+$('u_start').value);
+    const q = '?prefix=' + encodeURIComponent($('u_prefix').value) + '&start=' + (+$('u_start').value) +
+      ($('u_school').value ? '&school_id=' + $('u_school').value : '');
     const r = await fetch('/api/admin/users/import-excel' + q, { method: 'POST', credentials: 'same-origin', body: f });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
@@ -851,10 +897,110 @@ $('u_tickets').onclick = () => {
 };
 async function loadUsers() {
   const d = await api('/api/admin/users');
-  document.querySelector('#userTable tbody').innerHTML = d.users.map(u =>
-    '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.plain_ticket_pwd || u.initial_password || '') + '</td></tr>').join('');
+  uModalUsers = d.users;
+  document.querySelector('#userTable tbody').innerHTML = d.users.map(u => {
+    const isAdmin = u.role === 'admin';
+    const delBtn = isAdmin
+      ? '<button class="secondary" disabled title="Khong the xoa quan tri">Xóa</button>'
+      : '<button class="danger u-del" data-id="' + u.id + '">Xóa</button>';
+    const schoolLogo = u.school_id
+      ? '<img class="school-logo" style="width:18px;height:18px" src="' +
+        (u.school_has_logo ? '/api/schools/' + u.school_id + '/logo' : escAttr(u.school_logo || '')) +
+        '" alt="" title="' + escAttr(u.school_name) + '" onerror="this.style.display=\'none\'"> '
+      : '';
+    return '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) +
+      '</td><td>' + schoolLogo + esc(u.school_name || '') +
+      '</td><td>' + esc(u.role) + '</td><td>' + esc(u.plain_ticket_pwd || u.initial_password || '') +
+      '</td><td class="u-actions">' +
+      '<button class="secondary u-edit" data-id="' + u.id + '">Sửa</button> ' +
+      '<button class="secondary u-pass" data-id="' + u.id + '">Đổi MK</button> ' +
+      delBtn + '</td></tr>';
+  }).join('');
+  document.querySelectorAll('#userTable .u-edit').forEach(b => b.onclick = () => openUserModal('edit', +b.dataset.id));
+  document.querySelectorAll('#userTable .u-pass').forEach(b => b.onclick = () => openUserModal('pass', +b.dataset.id));
+  document.querySelectorAll('#userTable .u-del').forEach(b => b.onclick = () => openUserModal('del', +b.dataset.id));
 }
 $('u_reload').onclick = loadUsers;
+
+// ---------------------------------------------------------------------------
+// Modal sua thong tin / doi mat khau / xoa tai khoan
+// ---------------------------------------------------------------------------
+let uModalMode = '', uModalId = null, uModalUsers = [];
+
+function openUserModal(mode, id) {
+  uModalMode = mode; uModalId = id;
+  const u = uModalUsers.find(x => x.id === id);
+  if (!u) return;
+  const msg = $('u_modal_msg'); msg.textContent = ''; msg.className = 'muted';
+  const ok = $('u_modal_ok');
+  if (mode === 'edit') {
+    $('u_modal_title').textContent = 'Sửa tài khoản ' + u.username;
+    const nameDisabled = u.username === 'admin' ? ' disabled' : '';
+    const schoolOpts = ['<option value="">-- Không gán --</option>'].concat(
+      schoolsCache.map(s => '<option value="' + s.id + '"' + (u.school_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>')
+    ).join('');
+    $('u_modal_body').innerHTML =
+      '<div class="row"><label>SBD <input id="um_username" value="' + esc(u.username) + '"' + nameDisabled + '></label></div>' +
+      '<div class="row"><label>Họ tên <input id="um_full" value="' + esc(u.full_name) + '"></label></div>' +
+      '<div class="row"><label>Lớp <input id="um_class" value="' + esc(u.class_name) + '"></label></div>' +
+      '<div class="row"><label>Đơn vị (Trường) <select id="um_school">' + schoolOpts + '</select></label></div>';
+    ok.textContent = 'Lưu';
+  } else if (mode === 'pass') {
+    $('u_modal_title').textContent = 'Đổi mật khẩu ' + u.username;
+    $('u_modal_body').innerHTML =
+      '<div class="row"><label>Mật khẩu mới <input id="um_pass" type="text" size="18"></label>' +
+      '<button type="button" class="secondary" id="um_genpass">Tạo ngẫu nhiên</button></div>' +
+      '<p class="muted" id="um_pass_hint">Để trống rồi bấm Lưu cũng sẽ tự tạo mật khẩu ngẫu nhiên có chữ hoa.</p>';
+    ok.textContent = 'Đổi mật khẩu';
+    $('um_genpass').onclick = async () => {
+      try {
+        const r = await api('/api/admin/users/' + id + '/password', { json: {} });
+        $('um_pass').value = r.password;
+        say(msg, 'Đã tạo: ' + r.password);
+      } catch (e) { say(msg, e.message, true); }
+    };
+  } else {
+    $('u_modal_title').textContent = 'Xóa tài khoản ' + u.username;
+    $('u_modal_body').innerHTML =
+      '<p>Chắc chắn xóa <b>' + esc(u.username) + '</b> (' + esc(u.full_name) + ')? ' +
+      'Toàn bộ bài nộp, kết quả và dữ liệu giám sát của tài khoản này sẽ bị xóa vĩnh viễn.</p>';
+    ok.textContent = 'Xóa';
+  }
+  $('u_modal').classList.remove('hidden');
+}
+$('u_modal_cancel').onclick = () => $('u_modal').classList.add('hidden');
+$('u_modal').addEventListener('click', (ev) => { if (ev.target === $('u_modal')) $('u_modal').classList.add('hidden'); });
+
+$('u_modal_ok').onclick = async () => {
+  const msg = $('u_modal_msg');
+  try {
+    if (uModalMode === 'edit') {
+      await api('/api/admin/users/' + uModalId, {
+        method: 'PUT',
+        json: {
+          username: $('um_username').value,
+          full_name: $('um_full').value,
+          class_name: $('um_class').value,
+          school_id: $('um_school').value ? +$('um_school').value : null,
+        },
+      });
+      say(msg, 'Đã lưu');
+    } else if (uModalMode === 'pass') {
+      const pw = $('um_pass').value;
+      const r = await api('/api/admin/users/' + uModalId + '/password', {
+        method: 'PUT',
+        json: pw ? { password: pw } : {},
+      });
+      say(msg, 'Mật khẩu mới: ' + r.password);
+      $('um_pass').value = r.password;
+    } else {
+      await api('/api/admin/users/' + uModalId, { method: 'DELETE' });
+      say(msg, 'Đã xóa tài khoản');
+      setTimeout(() => $('u_modal').classList.add('hidden'), 600);
+    }
+    await loadUsers();
+  } catch (e) { say(msg, e.message, true); }
+};
 $('p_go').onclick = async () => {
   try { await api('/api/admin/users/password', { json: { username: $('p_user').value, password: $('p_pass').value } }); say($('p_msg'), 'Đã đổi mật khẩu'); }
   catch (e) { say($('p_msg'), e.message, true); }
@@ -879,9 +1025,102 @@ async function loadSubs() {
 }
 $('s_reload').onclick = loadSubs;
 
+// ---------------------------------------------------------------------------
+// Danh muc Don vi (truong)
+// ---------------------------------------------------------------------------
+let schoolsCache = [];
+let scModalId = null, scLogoData = null, scLogoClear = false;
+
+function schoolLogoHtml(s, px) {
+  const src = s.has_logo ? '/api/schools/' + s.id + '/logo' : (s.logo_url || '');
+  if (!src) return '<span class="muted">-</span>';
+  return '<img class="school-logo" style="width:' + px + 'px;height:' + px + 'px" src="' + escAttr(src) +
+    '" alt="" title="' + escAttr(s.name) + '" onerror="this.style.display=\'none\'">';
+}
+
+async function loadSchools() {
+  try {
+    schoolsCache = await api('/api/admin/schools');
+  } catch (e) { say($('sc_msg'), e.message, true); return; }
+  $('school_rows').innerHTML = schoolsCache.map((s, i) =>
+    '<tr><td>' + (i + 1) + '</td><td>' + schoolLogoHtml(s, 36) + '</td><td>' + esc(s.name) +
+    '</td><td>' + s.student_count + '</td><td class="u-actions">' +
+    '<button class="secondary sc-edit" data-id="' + s.id + '">Sửa</button> ' +
+    '<button class="danger sc-del" data-id="' + s.id + '">Xóa</button></td></tr>'
+  ).join('') || '<tr><td colspan="5" class="muted">Chưa có đơn vị nào.</td></tr>';
+  document.querySelectorAll('#schoolTable .sc-edit').forEach(b => b.onclick = () => openSchoolModal(+b.dataset.id));
+  document.querySelectorAll('#schoolTable .sc-del').forEach(b => b.onclick = () => deleteSchool(+b.dataset.id));
+  // Don day du len cac dropdown Don vi.
+  const opts = ['<option value="">-- Không gán --</option>'].concat(
+    schoolsCache.map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>')
+  ).join('');
+  $('u_school').innerHTML = opts;
+}
+
+function openSchoolModal(id) {
+  scModalId = id || null;
+  scLogoData = null;
+  scLogoClear = false;
+  const msg = $('sc_modal_msg'); msg.textContent = ''; msg.className = 'muted';
+  const s = id ? schoolsCache.find(x => x.id === id) : null;
+  $('sc_modal_title').textContent = s ? 'Sửa đơn vị ' + s.name : 'Thêm đơn vị';
+  $('sc_name').value = s ? s.name : '';
+  $('sc_logo_url').value = s ? (s.logo_url || '') : '';
+  $('sc_logo_file').value = '';
+  const prev = $('sc_logo_prev');
+  const src = s ? (s.has_logo ? '/api/schools/' + s.id + '/logo' : (s.logo_url || '')) : '';
+  prev.src = src || '';
+  prev.style.display = src ? '' : 'none';
+  $('sc_modal').classList.remove('hidden');
+}
+$('sc_add').onclick = () => openSchoolModal(null);
+$('sc_modal_cancel').onclick = () => $('sc_modal').classList.add('hidden');
+$('sc_modal').addEventListener('click', (ev) => { if (ev.target === $('sc_modal')) $('sc_modal').classList.add('hidden'); });
+$('sc_logo_file').onchange = () => {
+  const f = $('sc_logo_file').files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    scLogoData = rd.result;
+    scLogoClear = false;
+    $('sc_logo_prev').src = scLogoData;
+    $('sc_logo_prev').style.display = '';
+  };
+  rd.readAsDataURL(f);
+};
+$('sc_logo_clear').onclick = () => {
+  scLogoData = '';
+  scLogoClear = true;
+  $('sc_logo_file').value = '';
+  $('sc_logo_prev').style.display = 'none';
+};
+$('sc_modal_ok').onclick = async () => {
+  const msg = $('sc_modal_msg');
+  try {
+    const json = { name: $('sc_name').value, logo_url: $('sc_logo_url').value };
+    if (scLogoClear) json.logo_file = '';
+    else if (scLogoData) json.logo_file = scLogoData;
+    if (scModalId) await api('/api/admin/schools/' + scModalId, { method: 'PUT', json });
+    else await api('/api/admin/schools', { method: 'POST', json });
+    say(msg, 'Đã lưu');
+    await loadSchools();
+    setTimeout(() => $('sc_modal').classList.add('hidden'), 500);
+  } catch (e) { say(msg, e.message, true); }
+};
+async function deleteSchool(id) {
+  const s = schoolsCache.find(x => x.id === id);
+  if (!s) return;
+  if (!confirm('Xóa đơn vị "' + s.name + '"? Thí sinh liên kết sẽ bị bỏ gán, không xóa tài khoản.')) return;
+  try {
+    await api('/api/admin/schools/' + id, { method: 'DELETE' });
+    await loadSchools();
+  } catch (e) { say($('sc_msg'), e.message, true); }
+}
+
 requireLogin($('login'), 'admin', () => {
   $('main').classList.remove('hidden');
   loadContests().catch(e => say($('globalMsg'), e.message, true));
+  loadSchools().catch(e => say($('globalMsg'), e.message, true));
 });
 </script>
 </body>

@@ -80,6 +80,8 @@ mod tests {
             username: format!("TS{rank}"),
             full_name: name.into(),
             class_name: String::new(),
+            school_name: String::new(),
+            school_logo: String::new(),
             total: 100.0,
             penalty_min: 3,
             cells: vec![cell.clone()],

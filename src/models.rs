@@ -160,6 +160,19 @@ pub struct BoardCell {
     pub frozen_tries: i64,
 }
 
+/// Don vi (truong) cua thi sinh.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct School {
+    pub id: i64,
+    pub name: String,
+    pub logo_url: Option<String>,
+    pub logo_mime: Option<String>,
+    /// Co logo tai len (logo_data) khong - neu co thi dung /api/schools/:id/logo.
+    pub has_logo: i64,
+    /// So thi sinh dang gan don vi nay.
+    pub student_count: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct BoardRow {
     pub rank: i64,
@@ -172,6 +185,10 @@ pub struct BoardRow {
     pub cells: Vec<BoardCell>,
     pub admitted: bool,
     pub tie_warning: bool,
+    /// Ten don vi (truong) - rong neu khong gan.
+    pub school_name: String,
+    /// URL anh truong (local logo hoac URL ben ngoai) - rong neu khong co.
+    pub school_logo: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

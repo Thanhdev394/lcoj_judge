@@ -85,6 +85,22 @@ pub async fn compute_board(
     ))
     .fetch_all(pool)
     .await?;
+    // Thong tin don vi (truong) cho hien thi tren bang xep hang.
+    let school_rows: Vec<(i64, i64, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT u.id, s.id, s.name, s.logo_url, CASE WHEN s.logo_data IS NULL THEN 0 ELSE 1 END \
+         FROM users u JOIN schools s ON s.id = u.school_id WHERE u.role='student'",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut school_map: HashMap<i64, (String, String)> = HashMap::new();
+    for (uid, sid, name, logo_url, has_logo) in school_rows {
+        let logo = if has_logo > 0 {
+            format!("/api/schools/{sid}/logo")
+        } else {
+            logo_url.unwrap_or_default()
+        };
+        school_map.insert(uid, (name, logo));
+    }
     let subs = sqlx::query_as::<_, Submission>(&format!(
         "SELECT {SUB_COLS} FROM submissions WHERE task_id IN (SELECT id FROM tasks WHERE contest_id=?) ORDER BY id"
     ))
@@ -174,6 +190,7 @@ pub async fn compute_board(
             }
             cells.push(cell);
         }
+        let (school_name, school_logo) = school_map.get(&u.id).cloned().unwrap_or_default();
         rows.push(BoardRow {
             rank: 0,
             user_id: u.id,
@@ -185,6 +202,8 @@ pub async fn compute_board(
             cells,
             admitted: false,
             tie_warning: false,
+            school_name,
+            school_logo,
         });
     }
 

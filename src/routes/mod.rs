@@ -13,7 +13,7 @@ pub mod ranking;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 
@@ -179,9 +179,14 @@ pub fn router(state: Shared) -> Router {
         .route("/api/admin/submissions", get(admin::list_submissions))
         .route("/api/admin/submissions/:id/rejudge", post(admin::rejudge))
         .route("/api/admin/users", get(admin::list_users))
+        .route("/api/admin/users/:id", put(admin::update_user).delete(admin::delete_user))
+        .route("/api/admin/users/:id/password", put(admin::change_user_password))
         .route("/api/admin/users/generate", post(admin::generate_users))
         .route("/api/admin/users/import-excel", post(admin::import_users))
         .route("/api/admin/users/password", post(admin::set_password))
+        .route("/api/admin/schools", get(admin::list_schools).post(admin::create_school))
+        .route("/api/admin/schools/:id", put(admin::update_school).delete(admin::delete_school))
+        .route("/api/schools/:id/logo", get(admin::school_logo))
         .route("/api/admin/tickets.pdf", get(admin::tickets_pdf))
         .route("/api/admin/export.csv", get(admin::export_csv))
         .fallback(static_handler)
