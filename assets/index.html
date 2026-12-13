@@ -72,6 +72,22 @@
   </div>
 </div>
 
+<!-- F1 Telemetri HUD: mont sau khi da dang nhap -->
+<div id="f1hud" class="f1hud" hidden>
+  <div class="f1hud-head" id="f1hud-head" title="Mở bảng điểm">
+    <span class="f1hud-rank" id="f1hud-rank">-</span>
+    <img class="f1hud-logo" id="f1hud-logo" alt="" hidden>
+    <span class="f1hud-name" id="f1hud-name">-</span>
+    <span class="f1hud-lang" id="f1hud-lang">C++</span>
+    <button type="button" class="f1hud-toggle" id="f1hud-toggle" title="Thu gọn / mở rộng">-</button>
+  </div>
+  <div class="f1hud-body" id="f1hud-body">
+    <div class="f1hud-gap" id="f1hud-gap"></div>
+    <div class="f1hud-score" id="f1hud-score">0.0</div>
+  </div>
+  <div class="f1hud-secs" id="f1hud-secs"></div>
+</div>
+
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>
@@ -261,6 +277,7 @@ function selectTask(id) {
     b.onclick = () => copyText(b.getAttribute('data-copy') || '', b);
   });
   if (!codeEditor) codeEditor = new CodeEditor(document.getElementById('code'), doSubmit);
+  if (typeof f1SetTask === 'function') f1SetTask(id);
   loadSubs();
 }
 
@@ -268,6 +285,7 @@ function backToList() {
   document.getElementById('problemLayout').classList.add('hidden');
   document.getElementById('taskListPane').classList.remove('hidden');
   current = null;
+  if (typeof f1SetTask === 'function') f1SetTask(null);
   loadTasks();
 }
 document.getElementById('backToList').onclick = (ev) => { ev.preventDefault(); backToList(); };
@@ -379,6 +397,7 @@ function openSocket() {
   ws.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data);
+      if (typeof f1OnWsEvent === 'function') f1OnWsEvent();
       if (m.type === 'submission' && m.user_id === me.user_id) { loadSubs(); loadTasks(); }
     } catch (e) { /* bo qua */ }
   };
@@ -444,6 +463,7 @@ requireLogin(document.getElementById('login'), null, async (user) => {
   await loadTasks();
   setInterval(tickClock, 1000);
   openSocket();
+  if (typeof mountF1Hud === 'function') mountF1Hud(user);
   if (user.role === 'student') startProctor();
   else document.getElementById('who').innerHTML += ' (<a href="/admin">trang giáo viên</a>)';
 });
