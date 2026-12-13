@@ -118,12 +118,13 @@ pub fn extract_try_url(line: &str) -> Option<String> {
     let mut rest = line;
     while let Some(pos) = rest.find("https://") {
         let tail = &rest[pos..];
+        // Dung tai whitespace, dau tich hoac dau phay (log hay boc quote/cong).
         let end = tail
-            .find(|c: char| c.is_whitespace() && c != '/')
+            .find(|c: char| c.is_whitespace() || c == '"' || c == ',')
             .unwrap_or(tail.len());
-        let cand = &tail[..end];
+        let cand = &tail[..end].trim_end_matches(['.', ';']);
         if cand.contains(".trycloudflare.com") {
-            return Some(cand.trim_end_matches(['"', ',', '.']).to_string());
+            return Some(cand.to_string());
         }
         rest = &tail[8..];
     }

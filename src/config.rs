@@ -205,10 +205,12 @@ offline_after_sec = {offline_after_sec}
         max_image_bytes = d.proctor.max_image_bytes,
         max_total_bytes = d.proctor.max_total_bytes,
         offline_after_sec = d.proctor.offline_after_sec,
-        mode = d.mode,
+        // Config::default() cho mode rong va cooldown 0 (derive) - khi tao file
+        // moi phai ghi gia tri mac dinh that (offline / 5s).
+        mode = if d.mode.is_empty() { "offline".to_string() } else { d.mode.clone() },
         tunnel_token = d.tunnel_token,
         public_url = d.public_url,
-        submit_cooldown_secs = d.submit_cooldown_secs,
+        submit_cooldown_secs = if d.submit_cooldown_secs == 0 { default_cooldown() } else { d.submit_cooldown_secs },
     )
 }
 
