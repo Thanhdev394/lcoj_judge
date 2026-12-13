@@ -693,6 +693,8 @@ log "de quy sau OK: N=100000 khong RTE"
 # ---------------------------------------------------------------------------
 curl -sf -b "$ADMIN_JAR" -X POST "$BASE/api/admin/contests/$cid_e2e/freeze" >/dev/null \
   || fail "dong bang that bai"
+# Dam bao bai nop sau do co created_ts > freeze_at (khac giay voi moc dong bang).
+sleep 1
 fz=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/contests" | \
   python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(c["is_frozen"] for c in d if c["id"]==int(sys.argv[1])))' "$cid_e2e")
 [ "$fz" = "1" ] || fail "is_frozen=$fz sau freeze (ky vong 1)"

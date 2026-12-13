@@ -97,8 +97,8 @@ pub async fn compute_board(
     let mut pending_count = 0i64;
     for s in &subs {
         by_pair.entry((s.user_id, s.task_id)).or_default().push(s);
-        if boundary.map(|b| s.created_ts > b).unwrap_or(false) {
-            // Nop sau moc dong bang: khong tinh diem/thuong, khong doi hang.
+        if boundary.map(|b| s.created_ts >= b).unwrap_or(false) {
+            // Nop tai/sau moc dong bang: khong tinh diem/thuong, khong doi hang.
             continue;
         }
         if s.status == "AC" {
@@ -125,7 +125,7 @@ pub async fn compute_board(
                 Some(b) => list
                     .iter()
                     .copied()
-                    .partition(|s| s.created_ts <= b),
+                    .partition(|s| s.created_ts < b),
                 None => (list.clone(), Vec::new()),
             };
             let base: &Vec<&Submission> = if boundary.is_some() { &pre } else { list };
