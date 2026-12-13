@@ -39,9 +39,14 @@ pub struct ToolsConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct JudgeConfig {
+    /// So luong bai cham dong thoi (1 = chay tuan tu, do chinh xac cao cho bai nang).
+    /// Dung ten khoa `judge_workers` trong lcoj.toml cung duoc.
+    #[serde(alias = "judge_workers")]
     pub parallel: usize,
     pub compile_timeout_ms: u64,
     pub work_dir: String,
+    /// Gioi han output (stdout/.OUT) cua thi sinh: vuot qua thi danh OLE.
+    pub max_output_bytes: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,7 +79,14 @@ impl Default for ToolsConfig {
 
 impl Default for JudgeConfig {
     fn default() -> Self {
-        Self { parallel: 2, compile_timeout_ms: 60_000, work_dir: String::new() }
+        // Mac dinh 1 worker de thoi gian chay CPU chinh xac (khong canh tranh L3 cache /
+        // bang thong RAM); tang len 2 neu may manh qua truong trinh admin.
+        Self {
+            parallel: 1,
+            compile_timeout_ms: 60_000,
+            work_dir: String::new(),
+            max_output_bytes: 64 * 1024 * 1024,
+        }
     }
 }
 
@@ -138,8 +150,11 @@ gpp = \"{gpp}\"
 python = \"{python}\"
 
 [judge]
-parallel = {parallel}
+# So luong bai cham dong thoi (1 = chay tuan tu, thoi gian chay chinh xac nhat).
+judge_workers = {parallel}
 compile_timeout_ms = {compile_timeout_ms}
+# Gioi han output cua thi sinh; vuot qua thi danh OLE.
+max_output_bytes = {max_output_bytes}
 work_dir = \"{work_dir}\"
 
 [proctor]
@@ -155,6 +170,7 @@ offline_after_sec = {offline_after_sec}
         parallel = d.judge.parallel,
         compile_timeout_ms = d.judge.compile_timeout_ms,
         work_dir = d.judge.work_dir,
+        max_output_bytes = d.judge.max_output_bytes,
         max_image_bytes = d.proctor.max_image_bytes,
         max_total_bytes = d.proctor.max_total_bytes,
         offline_after_sec = d.proctor.offline_after_sec,
@@ -197,8 +213,17 @@ pub fn load() -> anyhow::Result<Config> {
     if let Ok(v) = std::env::var("LCOJ_PARALLEL") {
         cfg.judge.parallel = v.parse()?;
     }
+    if let Ok(v) = std::env::var("LCOJ_JUDGE_WORKERS") {
+        cfg.judge.parallel = v.parse()?;
+    }
+    if let Ok(v) = std::env::var("LCOJ_MAX_OUTPUT_BYTES") {
+        cfg.judge.max_output_bytes = v.parse()?;
+    }
     if cfg.judge.parallel == 0 {
         cfg.judge.parallel = 1;
+    }
+    if cfg.judge.max_output_bytes == 0 {
+        cfg.judge.max_output_bytes = 64 * 1024 * 1024;
     }
     Ok(cfg)
 }

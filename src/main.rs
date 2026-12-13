@@ -9,6 +9,7 @@ mod judge;
 mod models;
 mod routes;
 mod sandbox;
+mod system_info;
 mod teacher_tools;
 
 use std::collections::HashMap;
@@ -21,7 +22,7 @@ use tokio::sync::{broadcast, mpsc};
 /// Quet cac card mang IPv4 noi bo: chi giu interface dang len, bo qua loopback,
 /// bo trung lap. Tra ve danh sach IP de in ra terminal khi server khoi dong.
 #[cfg(unix)]
-fn lan_ipv4s() -> Vec<Ipv4Addr> {
+pub fn lan_ipv4s() -> Vec<Ipv4Addr> {
     let mut out: Vec<Ipv4Addr> = Vec::new();
     unsafe {
         let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -48,7 +49,7 @@ fn lan_ipv4s() -> Vec<Ipv4Addr> {
 
 /// Phien ban Windows: GetAdaptersAddresses (Win32) quet toan bo card mang.
 #[cfg(windows)]
-fn lan_ipv4s() -> Vec<Ipv4Addr> {
+pub fn lan_ipv4s() -> Vec<Ipv4Addr> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetAdaptersAddresses, GAA_FLAG_INCLUDE_PREFIX, IP_ADAPTER_ADDRESSES_LH,
     };
@@ -137,6 +138,8 @@ pub struct AppState {
     /// Hang doi id bai nop can cham.
     pub queue: mpsc::UnboundedSender<i64>,
     pub sessions: Mutex<HashMap<String, routes::auth::SessionInfo>>,
+    /// Thong ke may cham (worker, queue, tong da cham) cho tab Admin.
+    pub judge: judge::JudgeState,
 }
 
 pub type Shared = Arc<AppState>;
@@ -158,6 +161,7 @@ async fn main() -> anyhow::Result<()> {
         events,
         queue,
         sessions: Mutex::new(HashMap::new()),
+        judge: judge::JudgeState::new(cfg.judge.parallel.max(1)),
     });
 
     tokio::spawn(judge::worker(state.clone(), queue_rx));

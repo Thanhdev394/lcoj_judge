@@ -5,12 +5,13 @@ use sqlx::FromRow;
 
 // Luu y: thoi gian trong SQLite la so nguyen epoch giay, doc truc tiep khong
 // can UNIX_TIMESTAMP; cac cot TEXT doc truc tiep khong can CAST(... AS CHAR).
-pub const CONTEST_COLS: &str =
-    "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, logo_url, enable_webcam";
+pub const CONTEST_COLS: &str = "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, \
+     logo_url, enable_webcam, freeze_minutes, is_frozen, freeze_at";
 
 pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
      (statement_pdf IS NOT NULL) AS has_pdf, time_limit_ms, memory_limit_kb, max_score, \
      io_mode, input_file, output_file, checker, float_eps, position, reference_lang, \
+     checker_code, checker_lang, \
      input_spec, output_spec, note_text, sample_input, sample_output, \
      (SELECT COUNT(*) FROM task_statement_pages p WHERE p.task_id = tasks.id) AS statement_pages, \
      COALESCE((SELECT p.content_type FROM task_statement_pages p WHERE p.task_id = tasks.id \
@@ -31,6 +32,12 @@ pub struct Contest {
     pub logo_url: String,
     /// 1 = ky thi bat webcam giam sat tren cong thi sinh, 0 = tat (mac dinh).
     pub enable_webcam: i64,
+    /// So phut dong bang truoc khi ket thuc (0 = tat dong bang theo thoi gian).
+    pub freeze_minutes: i64,
+    /// 0 = auto (dong bang khi con <= freeze_minutes), 1 = bat buoc (Admin dong bang), 2 = tat.
+    pub is_frozen: i64,
+    /// Thoi diem Admin dong bang (chi dung khi is_frozen = 1).
+    pub freeze_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -65,6 +72,10 @@ pub struct Task {
     pub statement_pages: i64,
     /// Content type cua trang dau: 'application/pdf', 'image/png', ... ('' = khong co).
     pub statement_type: String,
+    /// Nguon Custom Checker C++ (rong = khong dung custom).
+    pub checker_code: String,
+    /// Che do chench: 'diff' (mac dinh) hoac 'cpp' (custom checker testlib).
+    pub checker_lang: String,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -136,7 +147,7 @@ pub struct BoardTask {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct BoardCell {
-    /// none | pending | ac | partial | wrong
+    /// none | pending | ac | partial | wrong | frozen
     pub state: String,
     pub status: String,
     pub score: f64,
@@ -145,6 +156,8 @@ pub struct BoardCell {
     pub total: i64,
     pub first: bool,
     pub minutes: i64,
+    /// So lan nop sau moc dong bang (bi an tren bang cong khai).
+    pub frozen_tries: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -171,6 +184,10 @@ pub struct Board {
     pub rows: Vec<BoardRow>,
     pub pending_count: i64,
     pub tie_warning: bool,
+    /// Dang trong ky dong bang (cong khai thay "?" xanh duong).
+    pub frozen: bool,
+    /// Nhan banner dong bang, vi du: BANG DIEM DANG DONG BANG - 60 phut cuoi.
+    pub freeze_label: String,
 }
 
 /// Su kien day qua WebSocket moi khi bai thay doi trang thai.
@@ -185,4 +202,6 @@ pub struct WsEvent {
     pub score: f64,
     pub done: i64,
     pub total: i64,
+    /// true = ket qua bi an vi dang dong bang (chi admin ?judge=1 xem duoc that).
+    pub hidden: bool,
 }

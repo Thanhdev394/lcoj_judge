@@ -389,3 +389,40 @@ tr.cutline-note td { background: #ecfdf3; color: var(--ok-dark); font-weight: 60
   .problem-layout { grid-template-columns: 1fr; }
   .problem-layout .pside { position: static; }
 }
+
+/* ---------------------------------------------------------------------------
+   Scoreboard Freeze (ICPC): "?" xanh duong lanh + banner dong bang
+   --------------------------------------------------------------------------- */
+.freeze-banner {
+  background: #1e3a5f;
+  color: #bfdbfe;
+  border: 1px solid #3b82f6;
+  text-align: center;
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  text-transform: uppercase;
+}
+.cell-frozen {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+  font-weight: 700;
+  text-align: center;
+}
+.cell-frozen small { display: block; font-weight: 400; color: #3b82f6; }
+.freeze-btn {
+  width: 100%;
+  background: #1e3a5f;
+  color: #bfdbfe;
+  border: 1px solid #3b82f6;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.freeze-btn:hover { background: #274a75; }
+#judgeBar { margin-bottom: 4px; }

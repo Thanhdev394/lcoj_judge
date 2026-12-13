@@ -159,6 +159,11 @@ pub fn router(state: Shared) -> Router {
         .route("/api/admin/proctor/events/:id/image", get(proctor::event_image))
         // Quan tri
         .route("/api/admin/contests", get(admin::list_contests).post(admin::save_contest))
+        .route("/api/admin/contests/:id/freeze", post(admin::freeze_contest))
+        .route("/api/admin/contests/:id/unfreeze", post(admin::unfreeze_contest))
+        .route("/api/admin/judge/status", get(admin::judge_status))
+        .route("/api/admin/judge/selftest", post(admin::judge_selftest))
+        .route("/api/admin/judge/workers", post(admin::judge_workers))
         .route("/api/admin/tasks", get(admin::list_tasks).post(admin::save_task))
         .route("/api/admin/tasks/:id", delete(admin::delete_task))
         .route("/api/admin/tasks/:id/statement", post(admin::upload_statement).delete(admin::delete_statement))

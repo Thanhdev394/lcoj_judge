@@ -32,6 +32,7 @@
     <button data-tab="users">Thí sinh</button>
     <button data-tab="export">Xuất kết quả</button>
     <button data-tab="subs">Bài nộp</button>
+    <button data-tab="judge">Máy chấm (Judge)</button>
   </div>
 
   <!-- KY THI -->
@@ -50,6 +51,12 @@
           <input type="checkbox" id="c_webcam" style="width:auto">
           Yêu cầu giám sát Webcam (thí sinh sẽ bị xin quyền camera khi vào làm bài)
         </label>
+      </div>
+      <div class="row">
+        <label>Đóng băng (phút trước khi kết thúc) <input id="c_freeze" type="number" min="0" value="0"></label>
+        <button id="c_freeze_now" class="secondary">Đóng băng ngay</button>
+        <button id="c_unfreeze" class="secondary">Giải băng (Unfreeze)</button>
+        <span id="c_freeze_state" class="muted"></span>
       </div>
       <button id="c_save">Lưu kỳ thi này</button>
       <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
@@ -79,6 +86,20 @@
         </label>
         <label>Sai số float <input id="t_eps" type="number" step="any" value="0.000001"></label>
         <label>Thứ tự <input id="t_pos" type="number" value="0"></label>
+      </div>
+      <div class="row">
+        <label>Chế độ chấm bài
+          <select id="t_mode"><option value="diff">Diff</option><option value="cpp">Custom Checker C++</option></select>
+        </label>
+        <span id="t_tpl_bar" class="hidden">
+          <button type="button" class="secondary" data-tpl="eps">Mẫu: sai số 1e-6</button>
+          <button type="button" class="secondary" data-tpl="perm">Mẫu: hoán vị</button>
+          <button type="button" class="secondary" data-tpl="multi">Mẫu: đa nghiệm</button>
+        </span>
+      </div>
+      <div id="t_ccheck_wrap" class="hidden">
+        <label class="muted">Custom Checker C++ (testlib.h, biên dịch một lần, chạy: checker.exe input.txt output.txt answer.txt)</label>
+        <textarea id="t_ccheck" rows="10" spellcheck="false" placeholder="#include &quot;testlib.h&quot;&#10;int main(int argc, char** argv) {&#10;    registerTestlibCmd(argc, argv);&#10;    // inf: input, ouf: output thi sinh, ans: dap an&#10;    quitp(1.0);&#10;}"></textarea>
       </div>
       <label class="muted">Đề bài dạng chữ (tùy chọn)</label>
       <textarea id="t_stmt" rows="4"></textarea>
@@ -279,6 +300,26 @@
       <table class="compact" id="subTable"><thead><tr><th>#</th><th>User</th><th>Bài</th><th>Trạng thái</th><th>Điểm</th><th>TG</th><th>Nhập/Xuất</th><th></th></tr></thead><tbody></tbody></table>
     </div>
   </section>
+
+  <!-- MAY CHAM (JUDGE) -->
+  <section id="tab-judge" class="hidden">
+    <div class="card">
+      <h2>Trạng thái máy chấm <button id="j_refresh" class="secondary">Làm mới</button>
+        <button id="j_selftest" class="secondary">Self-Test (A+B)</button></h2>
+      <div id="j_tools"></div>
+      <div class="row">
+        <label>judge_workers (số bài chấm đồng thời)
+          <input id="j_workers" type="number" min="1" max="64" value="1" style="width:70px">
+        </label>
+        <button id="j_workers_set" class="secondary">Áp dụng</button>
+        <span id="j_msg" class="muted"></span>
+      </div>
+      <div id="j_queue"></div>
+      <div id="j_system"></div>
+      <div id="j_ips"></div>
+      <div id="j_selftest_out"></div>
+    </div>
+  </section>
 </div>
 
 <script src="/app.js"></script>
@@ -293,6 +334,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'users') loadUsers();
   if (b.dataset.tab === 'subs') loadSubs();
   if (b.dataset.tab === 'testcases') loadTestcaseTab();
+  if (b.dataset.tab === 'judge') loadJudge();
 });
 
 async function loadContests() {
@@ -312,6 +354,9 @@ function fillContest() {
   $('c_name').value = c.name; $('c_start').value = toLocalInput(c.start_ts); $('c_end').value = toLocalInput(c.end_ts);
   $('c_k').value = c.admit_k; $('c_logo').value = c.logo_url; $('e_k').value = c.admit_k;
   $('c_webcam').checked = Number(c.enable_webcam) === 1;
+  $('c_freeze').value = Number(c.freeze_minutes) || 0;
+  const fz = Number(c.is_frozen) || 0;
+  $('c_freeze_state').textContent = fz === 1 ? 'Đang đóng băng (Admin)' : (fz === 2 ? 'Tắt đóng băng' : (Number(c.freeze_minutes) > 0 ? 'Tự động theo phút cuối' : 'Chưa bật'));
   $('e_rank').href = '/ranking?contest_id=' + c.id;
 }
 
@@ -321,12 +366,31 @@ async function saveContest(isNew) {
       id: isNew ? null : cid, name: $('c_name').value + (isNew && contests.find(c => c.name === $('c_name').value) ? ' (mới)' : ''),
       start_ts: fromLocalInput($('c_start').value), end_ts: fromLocalInput($('c_end').value),
       admit_k: +$('c_k').value || 0, logo_url: $('c_logo').value,
-      enable_webcam: $('c_webcam').checked ? 1 : 0 } });
+      enable_webcam: $('c_webcam').checked ? 1 : 0,
+      freeze_minutes: +$('c_freeze').value || 0,
+      is_frozen: (Number(contests.find(x => x.id === cid)?.is_frozen) || 0) } });
     cid = r.id; say($('c_msg'), 'Đã lưu kỳ thi #' + r.id); await loadContests();
   } catch (e) { say($('c_msg'), e.message, true); }
 }
 $('c_save').onclick = () => saveContest(false);
 $('c_new').onclick = () => saveContest(true);
+
+$('c_freeze_now').onclick = async () => {
+  if (!cid) return;
+  try {
+    await api('/api/admin/contests/' + cid + '/freeze', { method: 'POST' });
+    say($('c_msg'), 'Đã đóng băng bảng điểm');
+    await loadContests();
+  } catch (e) { say($('c_msg'), e.message, true); }
+};
+$('c_unfreeze').onclick = async () => {
+  if (!cid) return;
+  try {
+    await api('/api/admin/contests/' + cid + '/unfreeze', { method: 'POST' });
+    say($('c_msg'), 'Đã giải băng, bảng điểm hiện kết quả thật');
+    await loadContests();
+  } catch (e) { say($('c_msg'), e.message, true); }
+};
 
 async function loadTasks() {
   if (!cid) return;
@@ -360,6 +424,10 @@ function taskAction(a, id) {
     $('t_name').value = t.title; $('t_tl').value = t.time_limit_ms; $('t_ml').value = Math.round(t.memory_limit_kb / 1024);
     $('t_score').value = t.max_score; $('t_io').value = t.io_mode; $('t_in').value = t.input_file; $('t_out').value = t.output_file;
     $('t_checker').value = t.checker; $('t_eps').value = t.float_eps; $('t_pos').value = t.position; $('t_stmt').value = t.statement_text || '';
+    $('t_mode').value = (t.checker_lang === 'cpp') ? 'cpp' : 'diff';
+    $('t_ccheck').value = t.checker_code || '';
+    $('t_ccheck_wrap').classList.toggle('hidden', $('t_mode').value !== 'cpp');
+    $('t_tpl_bar').classList.toggle('hidden', $('t_mode').value !== 'cpp');
     $('t_inspec').value = t.input_spec || ''; $('t_outspec').value = t.output_spec || ''; $('t_note').value = t.note_text || '';
     $('t_sin').value = t.sample_input || ''; $('t_sout').value = t.sample_output || '';
     // Dong bo 2 chieu: chon cung bai o tab Tu sinh test.
@@ -379,11 +447,130 @@ function resetTask() {
   editingTask = null; $('t_title').textContent = 'Thêm bài thi'; $('t_code').disabled = false;
   ['t_code', 't_name', 't_in', 't_out', 't_stmt', 't_inspec', 't_outspec', 't_note', 't_sin', 't_sout'].forEach(i => $(i).value = '');
   $('t_tl').value = 1000; $('t_ml').value = 256; $('t_score').value = 100; $('t_io').value = 'auto'; $('t_checker').value = 'token'; $('t_eps').value = '0.000001'; $('t_pos').value = 0;
+  $('t_mode').value = 'diff'; $('t_ccheck').value = '';
+  $('t_ccheck_wrap').classList.add('hidden'); $('t_tpl_bar').classList.add('hidden');
   $('t_stmt_file').value = '';
   stmtPages = [];
   refreshStmtPreview(null);
 }
 $('t_reset').onclick = resetTask;
+
+// ---------------------------------------------------------------------------
+// Che do chenh bai: Diff / Custom Checker C++ + mau mau
+// ---------------------------------------------------------------------------
+$('t_mode').onchange = () => {
+  const cpp = $('t_mode').value === 'cpp';
+  $('t_ccheck_wrap').classList.toggle('hidden', !cpp);
+  $('t_tpl_bar').classList.toggle('hidden', !cpp);
+};
+
+const CHECKER_TEMPLATES = {
+  eps: `#include "testlib.h"
+#include <cmath>
+int main(int argc, char** argv) {
+    registerTestlibCmd(argc, argv);
+    double expected = ans.readDouble();
+    double got = ouf.readDouble();
+    double tol = 1e-6 * std::max(1.0, std::fabs(expected));
+    if (std::fabs(got - expected) <= tol) quitp(1.0);
+    quitf(1, "expected %.12g, got %.12g", expected, got);
+}
+`,
+  perm: `#include "testlib.h"
+#include <vector>
+int main(int argc, char** argv) {
+    registerTestlibCmd(argc, argv);
+    int n = ans.readInt();
+    std::vector<int> want(n);
+    for (int i = 0; i < n; i++) want[i] = ans.readInt();
+    int m = ouf.readInt();
+    ensuref(m == n, "expected n=%d, got n=%d", n, m);
+    for (int i = 0; i < n; i++) {
+        int got = ouf.readInt();
+        ensuref(got == want[i], "position %d: expected %d, got %d", i + 1, want[i], got);
+    }
+    quitp(1.0);
+}
+`,
+  multi: `#include "testlib.h"
+#include <cmath>
+int main(int argc, char** argv) {
+    registerTestlibCmd(argc, argv);
+    // Da nghiem: chap nay x voi x*x == n (dung sai so 1e-6).
+    long long n = ans.readLong();
+    double x = ouf.readDouble();
+    double tol = 1e-6 * std::max(1.0, (double)n);
+    ensuref(std::fabs(x * x - n) <= tol, "x^2 != n (x=%.12g, n=%lld)", x, n);
+    quitp(1.0);
+}
+`,
+};
+document.querySelectorAll('#t_tpl_bar button').forEach(b => b.onclick = () => {
+  $('t_ccheck').value = CHECKER_TEMPLATES[b.dataset.tpl] || '';
+});
+
+// ---------------------------------------------------------------------------
+// May cham (Judge): trang thai, self-test, worker, IP LAN
+// ---------------------------------------------------------------------------
+function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+async function loadJudge() {
+  try {
+    const d = await api('/api/admin/judge/status');
+    const tool = (name, o) => '<div><b>' + name + '</b>: <code>' + esc(o.path || '-') + '</code> - ' +
+      (o.version ? esc(o.version) : '<span class="err">' + esc(o.error || 'khong co') + '</span>') + '</div>';
+    $('j_tools').innerHTML = '<h3>Công cụ biên dịch</h3>' +
+      tool('g++', d.tools.gpp) + tool('gcc', d.tools.gcc) + tool('python', d.tools.python) +
+      '<div><b>Sandbox</b>: ' + esc(d.sandbox) + '</div>' +
+      '<div><b>testlib.h</b>: ' + (d.testlib.embedded ? 'nhúng trong binary (' + d.testlib.bytes + ' byte)' : 'thiếu') + '</div>' +
+      '<div><b>Thư tạm ghi được</b>: ' + (d.temp_writable ? 'có' : 'KHÔNG') + '</div>';
+    $('j_workers').value = d.queue.workers;
+    $('j_queue').innerHTML = '<h3>Hàng đợi chấm</h3><div>Đang chấm: <b>' + d.queue.running + '</b> &nbsp; Chờ: <b>' + d.queue.pending +
+      '</b> &nbsp; Tổng đã chấm: <b>' + d.queue.judged_total + '</b> &nbsp; Thời gian trung bình: <b>' + d.queue.avg_ms + ' ms</b></div>';
+    const s = d.system;
+    $('j_system').innerHTML = '<h3>Hệ thống</h3><div>OS: ' + esc(s.os) + ' &nbsp; Nhân CPU: ' + s.cpu_cores +
+      ' &nbsp; RAM trống: ' + (s.ram_free_mb == null ? '-' : s.ram_free_mb + ' MB') +
+      ' &nbsp; Ổ đĩa trống (thư mục lcoj.db): ' + (s.disk_free_mb == null ? '-' : s.disk_free_mb + ' MB') +
+      ' &nbsp; Uptime: ' + s.uptime_sec + ' giây</div>' +
+      '<div>Build: v' + esc(d.build.version) + ' &nbsp; ' + esc(d.build.git_hash) + ' &nbsp; ' + esc(d.build.build_date) +
+      ' &nbsp; <code>' + esc(d.db_file) + '</code></div>';
+    $('j_ips').innerHTML = '<h3>Địa chỉ LAN (thí sinh truy cập)</h3>' +
+      (d.lan_ips.length
+        ? d.lan_ips.map(ip => {
+            const url = 'http://' + ip + ':' + d.port;
+            return '<div><a href="' + url + '" target="_blank" rel="noopener">' + url + '</a> ' +
+              '<button class="secondary" data-copy="' + url + '">Copy</button></div>';
+          }).join('')
+        : '<div class="muted">Không tìm thấy card mạng LAN</div>');
+    $('j_ips').querySelectorAll('button[data-copy]').forEach(b => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); $('j_msg').textContent = 'Đã copy ' + b.dataset.copy; }
+      catch (e) { $('j_msg').textContent = b.dataset.copy; }
+    });
+  } catch (e) { $('j_tools').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+$('j_refresh').onclick = loadJudge;
+
+$('j_workers_set').onclick = async () => {
+  try {
+    const r = await api('/api/admin/judge/workers', { json: { workers: +$('j_workers').value || 1 } });
+    $('j_msg').textContent = 'Đã đặt judge_workers = ' + r.workers;
+    loadJudge();
+  } catch (e) { $('j_msg').textContent = e.message; }
+};
+
+$('j_selftest').onclick = async () => {
+  const out = $('j_selftest_out');
+  out.innerHTML = '<div class="muted">Đang self-test qua pipeline sandbox...</div>';
+  try {
+    const r = await api('/api/admin/judge/selftest', { method: 'POST' });
+    const line = (name, o) => '<div><b>' + name + '</b>: ' + (o.ok
+      ? '<span class="okmsg">ĐẠT</span> bien dich ' + o.compile_ms + ' ms, chay ' + o.run_ms + ' ms, verdict ' + esc(o.verdict || '-')
+      : '<span class="err">LỖI</span> tại ' + esc(o.stage || '?') + ': ' + esc(o.message || '')) + '</div>';
+    out.innerHTML = '<h3>Kết quả Self-Test</h3>' + line('C++17', r.cpp) + line('Python 3', r.python);
+  } catch (e) {
+    out.innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  }
+};
 $('t_save').onclick = async () => {
   try {
     const body = { id: editingTask, contest_id: cid, code: $('t_code').value, title: $('t_name').value, statement_text: $('t_stmt').value,
@@ -391,7 +578,9 @@ $('t_save').onclick = async () => {
       io_mode: $('t_io').value, input_file: $('t_in').value, output_file: $('t_out').value, checker: $('t_checker').value,
       float_eps: +$('t_eps').value, position: +$('t_pos').value,
       input_spec: $('t_inspec').value, output_spec: $('t_outspec').value, note_text: $('t_note').value,
-      sample_input: $('t_sin').value, sample_output: $('t_sout').value };
+      sample_input: $('t_sin').value, sample_output: $('t_sout').value,
+      checker_mode: $('t_mode').value,
+      checker_code: $('t_mode').value === 'cpp' ? $('t_ccheck').value : '' };
     const r = await api('/api/admin/tasks', { json: body });
     // Sau khi luu: neu co tep de da chon thi luu luon vao trang de bai.
     if (stmtPages.length) await uploadStatementPages(r.id);

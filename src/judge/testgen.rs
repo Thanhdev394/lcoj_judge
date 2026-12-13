@@ -810,6 +810,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
         p.sample_inp.clone().into_bytes(),
         REF_TIME_LIMIT_MS,
         REF_MEMORY_LIMIT_KB,
+        cfg.judge.max_output_bytes,
         dir.path().join("sample"),
     )
     .await?;
@@ -860,6 +861,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
             text.clone().into_bytes(),
             REF_TIME_LIMIT_MS,
             REF_MEMORY_LIMIT_KB,
+            cfg.judge.max_output_bytes,
             case_dir,
         )
         .await?;

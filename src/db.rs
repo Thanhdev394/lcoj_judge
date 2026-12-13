@@ -72,6 +72,11 @@ async fn ensure_columns(pool: &SqlitePool) -> anyhow::Result<()> {
     let wanted: &[(&str, &str, &str)] = &[
         ("contests", "enable_webcam", "ALTER TABLE contests ADD COLUMN enable_webcam INTEGER NOT NULL DEFAULT 0"),
         ("tasks", "input_spec", "ALTER TABLE tasks ADD COLUMN input_spec TEXT"),
+        ("tasks", "checker_code", "ALTER TABLE tasks ADD COLUMN checker_code TEXT NOT NULL DEFAULT ''"),
+        ("tasks", "checker_lang", "ALTER TABLE tasks ADD COLUMN checker_lang TEXT DEFAULT 'diff'"),
+        ("contests", "freeze_minutes", "ALTER TABLE contests ADD COLUMN freeze_minutes INTEGER NOT NULL DEFAULT 0"),
+        ("contests", "is_frozen", "ALTER TABLE contests ADD COLUMN is_frozen INTEGER NOT NULL DEFAULT 0"),
+        ("contests", "freeze_at", "ALTER TABLE contests ADD COLUMN freeze_at INTEGER"),
         ("tasks", "output_spec", "ALTER TABLE tasks ADD COLUMN output_spec TEXT"),
         ("tasks", "note_text", "ALTER TABLE tasks ADD COLUMN note_text TEXT"),
         ("tasks", "sample_input", "ALTER TABLE tasks ADD COLUMN sample_input TEXT"),

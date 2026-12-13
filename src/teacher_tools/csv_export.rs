@@ -59,6 +59,8 @@ mod tests {
             admit_k: 1,
             logo_url: String::new(),
             enable_webcam: 0,
+            freeze_minutes: 0,
+            is_frozen: 0,
         };
         let cell = BoardCell {
             state: "ac".into(),
@@ -69,6 +71,7 @@ mod tests {
             total: 0,
             first: true,
             minutes: 3,
+            frozen_tries: 0,
         };
         let mk = |rank, name: &str, tie| BoardRow {
             rank,

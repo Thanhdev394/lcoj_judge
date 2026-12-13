@@ -18,6 +18,7 @@ use super::auth::{hash_password, new_salt, require_admin};
 use super::contest::resolve_contest;
 use super::ranking::compute_board;
 use super::{ApiError, ApiResult};
+use crate::config::Config;
 use crate::judge::checker::CheckerKind;
 use crate::judge::testgen::{self, TaskIo, TestGenParams};
 use crate::judge::Lang;
@@ -58,6 +59,10 @@ pub struct SaveContest {
     pub logo_url: Option<String>,
     /// 1 = bat webcam giam sat tren cong thi sinh, 0/None = tat (mac dinh).
     pub enable_webcam: Option<i64>,
+    /// So phut dong bang truoc ket thuc (0 = tat).
+    pub freeze_minutes: Option<i64>,
+    /// 0 = auto, 1 = dong bang buoc, 2 = tat dong bang.
+    pub is_frozen: Option<i64>,
 }
 
 pub async fn save_contest(
@@ -72,11 +77,13 @@ pub async fn save_contest(
     let k = req.admit_k.unwrap_or(0).max(0);
     let logo = req.logo_url.unwrap_or_default();
     let webcam = req.enable_webcam.unwrap_or(0).clamp(0, 1);
+    let freeze_minutes = req.freeze_minutes.unwrap_or(0).max(0);
+    let is_frozen = req.is_frozen.unwrap_or(0).clamp(0, 2);
     let id = match req.id {
         Some(id) => {
             sqlx::query(
                 "UPDATE contests SET name=?, start_time=?, end_time=?, admit_k=?, logo_url=?, \
-                 enable_webcam=? WHERE id=?",
+                 enable_webcam=?, freeze_minutes=?, is_frozen=? WHERE id=?",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -84,6 +91,8 @@ pub async fn save_contest(
             .bind(k)
             .bind(&logo)
             .bind(webcam)
+            .bind(freeze_minutes)
+            .bind(is_frozen)
             .bind(id)
             .execute(&state.pool)
             .await?;
@@ -91,8 +100,8 @@ pub async fn save_contest(
         }
         None => {
             let r = sqlx::query(
-                "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url, enable_webcam) \
-                 VALUES (?,?,?,?,?,?)",
+                "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url, enable_webcam, \
+                 freeze_minutes, is_frozen) VALUES (?,?,?,?,?,?,?,?)",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -100,12 +109,228 @@ pub async fn save_contest(
             .bind(k)
             .bind(&logo)
             .bind(webcam)
+            .bind(freeze_minutes)
+            .bind(is_frozen)
             .execute(&state.pool)
             .await?;
             r.last_insert_rowid() as i64
         }
     };
     Ok(Json(json!({ "id": id })))
+}
+
+// ---------------------------------------------------------------------------
+// Dong bang / giai bang (Scoreboard Freeze chuan ICPC)
+// ---------------------------------------------------------------------------
+
+/// Dong bang ngay: ket qua nop sau thoi diem nay bi an tren bang cong khai.
+pub async fn freeze_contest(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    sqlx::query("UPDATE contests SET is_frozen=1, freeze_at=strftime('%s','now') WHERE id=?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    let _ = state.events.send("{\"type\":\"resync\"}".to_string());
+    Ok(Json(json!({ "frozen": true })))
+}
+
+/// Giai bang: tat dong bang, bang cong khai hien that ket qua ngay.
+pub async fn unfreeze_contest(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    sqlx::query("UPDATE contests SET is_frozen=2, freeze_at=NULL WHERE id=?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    let _ = state.events.send("{\"type\":\"resync\"}".to_string());
+    Ok(Json(json!({ "frozen": false })))
+}
+
+// ---------------------------------------------------------------------------
+// May cham (Judge)
+// ---------------------------------------------------------------------------
+
+async fn tool_version(program: &str, flag: &str) -> (String, String) {
+    let out = tokio::process::Command::new(program)
+        .arg(flag)
+        .output()
+        .await;
+    match out {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
+            if text.trim().is_empty() {
+                text = String::from_utf8_lossy(&o.stderr).into_owned();
+            }
+            let first = text.lines().next().unwrap_or("").trim().to_string();
+            (first, String::new())
+        }
+        Err(e) => (String::new(), format!("khong chay duoc: {e}")),
+    }
+}
+
+/// GET /api/admin/judge/status - thong tin may cham cho tab Admin.
+pub async fn judge_status(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let (gpp_ver, gpp_err) = tool_version(&state.cfg.tools.gpp, "--version").await;
+    let gcc_path = state.cfg.tools.gpp.replace("g++", "gcc");
+    let (gcc_ver, gcc_err) = tool_version(&gcc_path, "--version").await;
+    let (py_ver, py_err) = tool_version(&state.cfg.tools.python, "--version").await;
+
+    // Quyen ghi thu tam.
+    let temp_ok = tempfile::tempdir()
+        .and_then(|d| std::fs::write(d.path().join("probe.txt"), b"ok"))
+        .is_ok();
+
+    let stats = state.judge.stats();
+    let pending: i64 =
+        sqlx::query("SELECT COUNT(*) FROM submissions WHERE status='PENDING' OR status='RUNNING'")
+            .fetch_one(&state.pool)
+            .await
+            .map(|r| r.try_get::<i64>(0).unwrap_or(0))
+            .unwrap_or(0);
+    let avg_ms = if stats.judged_total > 0 {
+        stats.time_sum_ms / stats.judged_total
+    } else {
+        0
+    };
+
+    // Thu muc chua lcoj.db (dung de do dung luong con trong).
+    let db_path = state.cfg.database.url.clone();
+    let db_file = db_path
+        .trim_start_matches("sqlite:")
+        .trim_start_matches("//")
+        .to_string();
+    let disk_free = crate::system_info::disk_free_mb(std::path::Path::new(&db_file)).or_else(|| {
+        // Duong dan tuong doi → dung thu muc hien tai.
+        crate::system_info::disk_free_mb(std::path::Path::new("."))
+    });
+
+    let (version, git_hash, build_date) = crate::system_info::build_info();
+    let lan_ips: Vec<String> = crate::lan_ipv4s().iter().map(|ip| ip.to_string()).collect();
+
+    let sandbox_desc = if cfg!(windows) {
+        "Win32 Job Objects (gioi han thoi gian, bo nho, IO)".to_string()
+    } else {
+        "rlimit (RLIMIT_CPU, RLIMIT_AS, RLIMIT_FSIZE)".to_string()
+    };
+
+    Ok(Json(json!({
+        "tools": {
+            "gpp": { "path": state.cfg.tools.gpp, "version": gpp_ver, "error": gpp_err },
+            "gcc": { "path": gcc_path, "version": gcc_ver, "error": gcc_err },
+            "python": { "path": state.cfg.tools.python, "version": py_ver, "error": py_err },
+        },
+        "sandbox": sandbox_desc,
+        "testlib": {
+            "embedded": true,
+            "bytes": crate::judge::compiler::TESTLIB_H.len(),
+        },
+        "temp_writable": temp_ok,
+        "queue": {
+            "workers": stats.workers,
+            "running": stats.running,
+            "pending": pending,
+            "judged_total": stats.judged_total,
+            "avg_ms": avg_ms,
+        },
+        "system": {
+            "os": std::env::consts::OS,
+            "cpu_cores": crate::system_info::cpu_cores(),
+            "ram_free_mb": crate::system_info::ram_free_mb(),
+            "disk_free_mb": disk_free,
+            "uptime_sec": crate::system_info::uptime_sec(),
+        },
+        "build": {
+            "version": version,
+            "git_hash": git_hash,
+            "build_date": build_date,
+        },
+        "db_file": db_file,
+        "lan_ips": lan_ips,
+        "port": state.cfg.server.port,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct WorkersReq {
+    pub workers: i64,
+}
+
+/// POST /api/admin/judge/workers - chinh so bai cham dong thoi tai cho.
+pub async fn judge_workers(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<WorkersReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let w = req.workers.clamp(1, 64);
+    state
+        .judge
+        .workers
+        .store(w as usize, std::sync::atomic::Ordering::SeqCst);
+    Ok(Json(json!({ "workers": w })))
+}
+
+async fn selftest_one(cfg: &Config, lang: crate::judge::Lang, src: &str) -> Value {
+    use std::time::Instant;
+    let dir = match tempfile::Builder::new().prefix("lcoj-st-").tempdir_in(cfg.work_root()) {
+        Ok(d) => d,
+        Err(e) => {
+            return json!({ "ok": false, "stage": "temp", "message": format!("{e:#}") });
+        }
+    };
+    let t0 = Instant::now();
+    let prog = match crate::judge::compile(cfg, lang, src, dir.path()).await {
+        Ok(p) => p,
+        Err(log) => {
+            return json!({ "ok": false, "stage": "compile", "compile_ms": t0.elapsed().as_millis(), "message": log });
+        }
+    };
+    let compile_ms = t0.elapsed().as_millis();
+    let io = crate::judge::resolve_io("stdio", "A.INP", "A.OUT", src, lang);
+    let input = b"1 2\n".to_vec();
+    let t1 = Instant::now();
+    let run = crate::judge::execute_case(
+        &prog,
+        &io,
+        input,
+        5_000,
+        256 * 1024,
+        cfg.judge.max_output_bytes,
+        dir.path().join("case"),
+    )
+    .await;
+    let run_ms = t1.elapsed().as_millis();
+    let run = match run {
+        Ok(r) => r,
+        Err(e) => {
+            return json!({ "ok": false, "stage": "run", "compile_ms": compile_ms, "message": e });
+        }
+    };
+    let check = crate::judge::checker::check(
+        crate::judge::checker::CheckerKind::Token,
+        1e-6,
+        b"3\n",
+        &run.output,
+    );
+    json!({
+        "ok": check.is_ok(),
+        "compile_ms": compile_ms,
+        "run_ms": run_ms,
+        "verdict": crate::judge::verdict_code(run.verdict),
+        "message": check.err().unwrap_or_default(),
+    })
+}
+
+/// POST /api/admin/judge/selftest - bien dich + chay A+B qua dung pipeline sandbox.
+pub async fn judge_selftest(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    const CPP_SRC: &str = "#include <iostream>\nint main(){long long a,b;if(!(std::cin>>a>>b))return 0;std::cout<<a+b<<'\\n';}\n";
+    const PY_SRC: &str = "a,b=map(int,input().split())\nprint(a+b)\n";
+    let cfg = state.cfg.clone();
+    let cpp = selftest_one(&cfg, crate::judge::Lang::Cpp, CPP_SRC).await;
+    let python = selftest_one(&cfg, crate::judge::Lang::Python, PY_SRC).await;
+    let ok = cpp["ok"] == true && python["ok"] == true;
+    Ok(Json(json!({ "ok": ok, "cpp": cpp, "python": python })))
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +394,10 @@ pub struct SaveTask {
     pub note_text: Option<String>,
     pub sample_input: Option<String>,
     pub sample_output: Option<String>,
+    /// 'diff' (mac dinh) hoac 'cpp' (Custom Checker C++ testlib).
+    pub checker_mode: Option<String>,
+    /// Nguon C++ cua custom checker (chi dung khi checker_mode = 'cpp').
+    pub checker_code: Option<String>,
 }
 
 fn valid_code(code: &str) -> bool {
@@ -191,6 +420,17 @@ pub async fn save_task(
             return Err(ApiError::bad("checker must be token or float"));
         }
     }
+    let checker_lang = match req.checker_mode.as_deref() {
+        None => None,
+        Some("cpp") => Some("cpp".to_string()),
+        Some("diff") | Some("") => Some("diff".to_string()),
+        Some(other) => return Err(ApiError::bad(format!("unknown checker mode: {other}"))),
+    };
+    if let Some(code) = &req.checker_code {
+        if code.len() > 200_000 {
+            return Err(ApiError::bad("checker code too large"));
+        }
+    }
     if req.time_limit_ms.map(|v| v < 1).unwrap_or(false) || req.max_score.map(|v| v <= 0.0).unwrap_or(false) {
         return Err(ApiError::bad("time limit and max score must be positive"));
     }
@@ -202,7 +442,8 @@ pub async fn save_task(
              output_file=COALESCE(?,output_file), checker=COALESCE(?,checker), float_eps=COALESCE(?,float_eps), \
              position=COALESCE(?,position), input_spec=COALESCE(?,input_spec), output_spec=COALESCE(?,output_spec), \
              note_text=COALESCE(?,note_text), sample_input=COALESCE(?,sample_input), \
-             sample_output=COALESCE(?,sample_output) WHERE id=?",
+             sample_output=COALESCE(?,sample_output), \
+             checker_lang=COALESCE(?,checker_lang), checker_code=COALESCE(?,checker_code) WHERE id=?",
         )
         .bind(&req.title)
         .bind(&req.statement_text)
@@ -220,6 +461,8 @@ pub async fn save_task(
         .bind(&req.note_text)
         .bind(&req.sample_input)
         .bind(&req.sample_output)
+        .bind(&checker_lang)
+        .bind(&req.checker_code)
         .bind(id)
         .execute(&state.pool)
         .await?;
@@ -235,7 +478,8 @@ pub async fn save_task(
     let res = sqlx::query(
         "INSERT INTO tasks (contest_id, code, title, statement_text, time_limit_ms, memory_limit_kb, max_score, \
          io_mode, input_file, output_file, checker, float_eps, position, input_spec, output_spec, note_text, \
-         sample_input, sample_output) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         sample_input, sample_output, checker_lang, checker_code) \
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(contest.id)
     .bind(&code)
@@ -255,6 +499,8 @@ pub async fn save_task(
     .bind(&req.note_text)
     .bind(&req.sample_input)
     .bind(&req.sample_output)
+    .bind(checker_lang.unwrap_or_else(|| "diff".into()))
+    .bind(req.checker_code.clone().unwrap_or_default())
     .execute(&state.pool)
     .await
     .map_err(|e| {
@@ -1117,7 +1363,8 @@ pub async fn export_csv(
     require_admin(&state, &headers)?;
     let contest = resolve_contest(&state.pool, q.contest_id).await?;
     let k = q.k.unwrap_or(contest.admit_k).max(0);
-    let board = compute_board(&state.pool, contest, k).await?;
+    // Admin xem that: export khong bi an trong ky dong bang.
+    let board = compute_board(&state.pool, contest, k, true).await?;
     if board.pending_count > 0 {
         return Err(ApiError::new(
             axum::http::StatusCode::CONFLICT,

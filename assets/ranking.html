@@ -13,6 +13,10 @@
     <h2 id="cname">LCOJ-Judge</h2>
     <div class="countdown" id="countdown">--:--:--</div>
     <div class="phase" id="phase"></div>
+    <div id="freezeBanner" class="freeze-banner hidden"></div>
+    <div id="judgeBar" class="hidden">
+      <button id="judgeToggle" class="freeze-btn">Bật chế độ Giám khảo (xem thật)</button>
+    </div>
 
     <label for="search">Tìm SBD / họ tên</label>
     <input id="search" placeholder="Nhập để lọc...">
@@ -41,11 +45,14 @@
 let board = null, skew = 0, kTouched = false, refetchTimer = null;
 const params = new URLSearchParams(location.search);
 
+const judgeMode = params.get('judge') === '1';
+
 async function load() {
   let url = '/api/ranking?';
   if (params.get('contest_id')) url += 'contest_id=' + params.get('contest_id') + '&';
   const kv = document.getElementById('kInput').value;
   if (kTouched && kv !== '') url += 'k=' + encodeURIComponent(kv);
+  if (judgeMode) url += 'judge=1';
   board = await api(url);
   skew = board.server_now - Date.now() / 1000;
   if (!kTouched) document.getElementById('kInput').value = board.k;
@@ -65,6 +72,7 @@ function cellHtml(c, task) {
     return '<td class="cell cell-pending">' + t + (c.score > 0 ? '<small>' + c.score.toFixed(2) + '</small>' : '') + '</td>';
   }
   if (c.state === 'none') return '<td class="cell cell-none">-</td>';
+  if (c.state === 'frozen') return '<td class="cell cell-frozen" title="Kết quả đang đóng băng">?<small>' + (c.frozen_tries || 0) + ' lần sau ĐB</small></td>';
   if (c.state === 'ac') {
     const first = c.first;
     return '<td class="cell ' + (first ? 'cell-first' : 'cell-ac') + '">' + (first ? '<span class="firsttag">1st</span>' : '') +
@@ -104,6 +112,14 @@ function render() {
   if (board.pending_count > 0) { pb.classList.remove('hidden'); pb.textContent = 'Đang có ' + board.pending_count + ' bài chờ hoặc đang chấm.'; }
   else pb.classList.add('hidden');
   document.getElementById('stats').textContent = board.n + ' thí sinh, ' + board.tasks.length + ' bài';
+
+  const fb = document.getElementById('freezeBanner');
+  if (board.frozen && board.freeze_label) {
+    fb.classList.remove('hidden');
+    fb.textContent = board.freeze_label;
+  } else fb.classList.add('hidden');
+  const jt = document.getElementById('judgeToggle');
+  if (jt) jt.textContent = judgeMode ? 'Đang xem thật (Giám khảo) - Tắt' : 'Bật chế độ Giám khảo (xem thật)';
 }
 
 function patchLive(m) {
@@ -130,7 +146,7 @@ function tick() {
 }
 
 function connect() {
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/ranking');
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/ranking' + (judgeMode ? '?judge=1' : ''));
   ws.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data);
@@ -142,6 +158,18 @@ function connect() {
 }
 
 document.getElementById('search').oninput = render;
+// Nut Giam khao chi hien voi admin dang nhap.
+(async () => {
+  try {
+    const me = await api('/api/me');
+    if (me && me.role === 'admin') document.getElementById('judgeBar').classList.remove('hidden');
+  } catch (e) { /* khong dang nhap - an nut */ }
+})();
+document.getElementById('judgeToggle').onclick = () => {
+  const p = new URLSearchParams(location.search);
+  if (judgeMode) p.delete('judge'); else p.set('judge', '1');
+  location.search = p.toString();
+};
 document.getElementById('kInput').onchange = () => { kTouched = true; load().catch(() => {}); };
 load().catch(e => { document.querySelector('#board tbody').innerHTML = '<tr><td class="err">' + esc(e.message) + '</td></tr>'; });
 setInterval(tick, 1000);
