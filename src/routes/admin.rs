@@ -1707,7 +1707,7 @@ pub async fn create_school(
         logo_data = Some(bytes);
         logo_mime = Some(mime);
     }
-    let id: i64 = sqlx::query(
+    let id: i64 = sqlx::query_scalar(
         "INSERT INTO schools (name, logo_url, logo_data, logo_mime, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now')) RETURNING id",
     )
     .bind(&name)
