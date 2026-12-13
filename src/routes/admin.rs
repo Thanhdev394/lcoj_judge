@@ -380,13 +380,19 @@ pub async fn list_tasks(
         .fetch_all(&state.pool)
         .await?;
     let counts: HashMap<i64, i64> = counts.into_iter().collect();
+    let weights = crate::models::subtask_weights(&state.pool).await.unwrap_or_default();
     let list: Vec<Value> = tasks
         .into_iter()
         .map(|t| {
             let n = counts.get(&t.id).copied().unwrap_or(0);
-            let mut v = serde_json::to_value(&t).unwrap_or(Value::Null);
+            let mut v = crate::models::task_json(&t);
             if let Value::Object(m) = &mut v {
                 m.insert("tests".into(), json!(n));
+                if t.scoring_mode == "subtask" {
+                    if let Some(w) = weights.get(&t.id) {
+                        m.insert("subtask_weights".into(), json!(w));
+                    }
+                }
             }
             v
         })
@@ -421,6 +427,11 @@ pub struct SaveTask {
     pub checker_code: Option<String>,
     /// Che do cham diem: 'test' (mac dinh) hoac 'subtask' (chom gom IOI/VOI).
     pub scoring_mode: Option<String>,
+    /// Nhieu cum Sample DMOJ (input/output/note rieng). Co gia tri thi backend
+    /// luu vao samples_json va dong bo samples[0] vao sample_input/sample_output.
+    pub samples: Option<Vec<crate::models::SampleEntry>>,
+    /// Muc Rang buoc & Phan bo diem (Subtasks).
+    pub constraints_text: Option<String>,
 }
 
 fn valid_code(code: &str) -> bool {
@@ -462,6 +473,19 @@ pub async fn save_task(
     if req.time_limit_ms.map(|v| v < 1).unwrap_or(false) || req.max_score.map(|v| v <= 0.0).unwrap_or(false) {
         return Err(ApiError::bad("time limit and max score must be positive"));
     }
+    // Dong bo 2 chieu: luu danh sach samples moi vao samples_json va copy
+    // phan tu dau tien vao 2 cot cu (sample_input/sample_output) de tab
+    // Tu sinh test van doc duoc.
+    let mut sample_input = req.sample_input.clone();
+    let mut sample_output = req.sample_output.clone();
+    let samples_json = match &req.samples {
+        Some(list) if !list.is_empty() => {
+            sample_input = Some(list[0].input.clone());
+            sample_output = Some(list[0].output.clone());
+            serde_json::to_string(list).map_err(|e| ApiError::bad(format!("samples invalid: {e}")))?
+        }
+        _ => String::new(),
+    };
     if let Some(id) = req.id {
         sqlx::query(
             "UPDATE tasks SET title=COALESCE(?,title), statement_text=COALESCE(?,statement_text), \
@@ -471,6 +495,8 @@ pub async fn save_task(
              position=COALESCE(?,position), input_spec=COALESCE(?,input_spec), output_spec=COALESCE(?,output_spec), \
              note_text=COALESCE(?,note_text), sample_input=COALESCE(?,sample_input), \
              sample_output=COALESCE(?,sample_output), \
+             samples_json=CASE WHEN ? THEN ? ELSE samples_json END, \
+             constraints_text=COALESCE(?,constraints_text), \
              checker_lang=COALESCE(?,checker_lang), checker_code=COALESCE(?,checker_code), \
              scoring_mode=COALESCE(?,scoring_mode) WHERE id=?",
         )
@@ -488,8 +514,11 @@ pub async fn save_task(
         .bind(&req.input_spec)
         .bind(&req.output_spec)
         .bind(&req.note_text)
-        .bind(&req.sample_input)
-        .bind(&req.sample_output)
+        .bind(&sample_input)
+        .bind(&sample_output)
+        .bind(!samples_json.is_empty())
+        .bind(&samples_json)
+        .bind(&req.constraints_text)
         .bind(&checker_lang)
         .bind(&req.checker_code)
         .bind(&req.scoring_mode)
@@ -508,8 +537,8 @@ pub async fn save_task(
     let res = sqlx::query(
         "INSERT INTO tasks (contest_id, code, title, statement_text, time_limit_ms, memory_limit_kb, max_score, \
          io_mode, input_file, output_file, checker, float_eps, position, input_spec, output_spec, note_text, \
-         sample_input, sample_output, checker_lang, checker_code, scoring_mode) \
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         sample_input, sample_output, samples_json, constraints_text, checker_lang, checker_code, scoring_mode) \
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(contest.id)
     .bind(&code)
@@ -527,8 +556,11 @@ pub async fn save_task(
     .bind(&req.input_spec)
     .bind(&req.output_spec)
     .bind(&req.note_text)
-    .bind(&req.sample_input)
-    .bind(&req.sample_output)
+    .bind(&sample_input)
+    .bind(&sample_output)
+    .bind(&samples_json)
+    // constraints_text NOT NULL - payload cu khong co khoa thi dung rong.
+    .bind(req.constraints_text.clone().unwrap_or_default())
     .bind(checker_lang.unwrap_or_else(|| "diff".into()))
     .bind(req.checker_code.clone().unwrap_or_default())
     .bind(req.scoring_mode.clone().unwrap_or_else(|| "test".into()))

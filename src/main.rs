@@ -5,6 +5,7 @@
 
 mod config;
 mod db;
+mod katex_assets;
 mod judge;
 mod models;
 mod routes;

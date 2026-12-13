@@ -118,6 +118,21 @@ fn mime_for(path: &str) -> &'static str {
 
 async fn static_handler(uri: Uri) -> Response {
     let raw = uri.path().trim_start_matches('/');
+    // Bo tinh KaTeX offline (css/js/fonts) nhung trong binary.
+    if let Some(rest) = raw.strip_prefix("vendor/katex/") {
+        if !rest.is_empty() && !rest.contains("..") {
+            if let Some(data) = crate::katex_assets::get(&format!("vendor/katex/{rest}")) {
+                return (
+                    [
+                        (header::CONTENT_TYPE, crate::katex_assets::mime(rest)),
+                        (header::CACHE_CONTROL, "public, max-age=86400"),
+                    ],
+                    data,
+                )
+                    .into_response();
+            }
+        }
+    }
     let path = match raw {
         "" | "index" => "index.html",
         "ranking" => "ranking.html",

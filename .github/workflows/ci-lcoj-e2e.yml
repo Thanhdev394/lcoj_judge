@@ -33,6 +33,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++ gcc-mingw-w64-x86-64
 
+      - name: Kiem tra bo tinh KaTeX offline (assets/vendor/katex)
+        run: |
+          test -f assets/vendor/katex/katex.min.js || { echo "::error::thieu assets/vendor/katex/katex.min.js"; exit 1; }
+          test -f assets/vendor/katex/katex.min.css || { echo "::error::thieu assets/vendor/katex/katex.min.css"; exit 1; }
+          test -f assets/vendor/katex/contrib/auto-render.min.js || { echo "::error::thieu auto-render.min.js"; exit 1; }
+          n=$(ls assets/vendor/katex/fonts/*.woff2 2>/dev/null | wc -l)
+          [ "$n" -ge 20 ] || { echo "::error::thieu font woff2 (chi co $n tep)"; exit 1; }
+          echo "KaTeX OK: css + js + auto-render + $n font woff2"
+
       - name: cargo check
         run: |
           set -o pipefail

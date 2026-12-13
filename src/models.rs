@@ -1,7 +1,7 @@
 //! Cac struct du lieu dung chung: Contest, Task, Testcase, User, Submission, ProctorEvent, Board.
 
-use serde::Serialize;
-use sqlx::FromRow;
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, Row};
 
 // Luu y: thoi gian trong SQLite la so nguyen epoch giay, doc truc tiep khong
 // can UNIX_TIMESTAMP; cac cot TEXT doc truc tiep khong can CAST(... AS CHAR).
@@ -13,6 +13,7 @@ pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
      io_mode, input_file, output_file, checker, float_eps, position, reference_lang, \
      checker_code, checker_lang, \
      input_spec, output_spec, note_text, sample_input, sample_output, \
+     samples_json, constraints_text, \
      scoring_mode, \
      (SELECT COUNT(*) FROM task_statement_pages p WHERE p.task_id = tasks.id) AS statement_pages, \
      COALESCE((SELECT p.content_type FROM task_statement_pages p WHERE p.task_id = tasks.id \
@@ -69,6 +70,11 @@ pub struct Task {
     pub sample_input: Option<String>,
     /// Sample Output luu trong DB de dong bo voi tab Tu sinh test.
     pub sample_output: Option<String>,
+    /// JSON cac cum Sample DMOJ: [{"input":"...","output":"...","note":"..."}].
+    /// Rong = bai cu -> fallback sang sample_input/sample_output.
+    pub samples_json: String,
+    /// Muc Rang buoc & Phan bo diem (Subtasks) tren cong thi sinh.
+    pub constraints_text: String,
     /// 'test': cham tung test le; 'subtask': chom gom theo Subtask (IOI/VOI).
     pub scoring_mode: String,
     /// So trang de bai dinh kem trong task_statement_pages (0 = chua co).
@@ -234,4 +240,120 @@ pub struct WsEvent {
     pub total: i64,
     /// true = ket qua bi an vi dang dong bang (chi admin ?judge=1 xem duoc that).
     pub hidden: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Nhieu Sample DMOJ (input / output / note rieng cho tung cum)
+// ---------------------------------------------------------------------------
+
+/// Mot cum Sample tren de bai (dang DMOJ - moi cum mot note rieng).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SampleEntry {
+    pub input: String,
+    pub output: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Doc danh sach Sample tu samples_json; neu rong / loi JSON ma bai cu co
+/// sample_input / sample_output thi tra ve dung 1 cum fallback.
+pub fn parse_samples(
+    samples_json: &str,
+    sample_input: &Option<String>,
+    sample_output: &Option<String>,
+) -> Vec<SampleEntry> {
+    let trimmed = samples_json.trim();
+    if !trimmed.is_empty() {
+        if let Ok(list) = serde_json::from_str::<Vec<SampleEntry>>(trimmed) {
+            if !list.is_empty() {
+                return list;
+            }
+        }
+    }
+    let si = sample_input.clone().unwrap_or_default();
+    let so = sample_output.clone().unwrap_or_default();
+    if si.is_empty() && so.is_empty() {
+        return Vec::new();
+    }
+    vec![SampleEntry {
+        input: si,
+        output: so,
+        note: String::new(),
+    }]
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    #[test]
+    fn samples_json_preferred_over_legacy_columns() {
+        let json = r#"[{"input":"1 2","output":"3","note":"tong"},{"input":"2","output":"2","note":""}]"#;
+        let list = parse_samples(json, &Some("OLD".into()), &Some("OLD2".into()));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].note, "tong");
+        assert_eq!(list[0].input, "1 2");
+    }
+
+    #[test]
+    fn legacy_fallback_when_samples_json_empty() {
+        let list = parse_samples("", &Some("3\n1 2 3".into()), &Some("6".into()));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].input, "3\n1 2 3");
+        assert_eq!(list[0].output, "6");
+        assert_eq!(list[0].note, "");
+    }
+
+    #[test]
+    fn empty_everything_gives_no_samples() {
+        assert!(parse_samples("", &None, &None).is_empty());
+        assert!(parse_samples("", &Some(String::new()), &None).is_empty());
+        // JSON hong -> fallback
+        assert_eq!(parse_samples("{not json", &Some("a".into()), &None).len(), 1);
+        // Mang rong -> fallback
+        assert_eq!(parse_samples("[]", &Some("a".into()), &Some("b".into())).len(), 1);
+    }
+
+    #[test]
+    fn note_defaults_when_missing() {
+        let list = parse_samples(r#"[{"input":"x","output":"y"}]"#, &None, &None);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].note, "");
+    }
+}
+
+/// Chuyen Task thanh JSON cho API: giu toan bo field + them `samples`
+/// (fallback tu sample_input/sample_output neu samples_json rong).
+pub fn task_json(t: &Task) -> serde_json::Value {
+    let mut v = serde_json::to_value(t).unwrap_or(serde_json::Value::Null);
+    if let serde_json::Value::Object(m) = &mut v {
+        let samples = parse_samples(&t.samples_json, &t.sample_input, &t.sample_output);
+        m.insert("samples".into(), serde_json::to_value(&samples).unwrap_or_default());
+    }
+    v
+}
+
+/// Ty trong diem tung Subtask cua cac bai (chi bai scoring_mode=subtask
+/// co testcases gan subtask_weight > 0). Dung khi constraints_text trong
+/// de hien thi danh sach phan bo diem tu dong.
+pub async fn subtask_weights(
+    pool: &sqlx::SqlitePool,
+) -> anyhow::Result<std::collections::HashMap<i64, Vec<serde_json::Value>>> {
+    let rows = sqlx::query(
+        "SELECT task_id, subtask, MAX(subtask_weight) AS w FROM testcases \
+         WHERE subtask_weight > 0 GROUP BY task_id, subtask ORDER BY task_id, subtask",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut out: std::collections::HashMap<i64, Vec<serde_json::Value>> =
+        std::collections::HashMap::new();
+    for r in rows {
+        let tid: i64 = r.try_get("task_id")?;
+        let st: i64 = r.try_get("subtask")?;
+        let w: f64 = r.try_get("w")?;
+        out.entry(tid)
+            .or_default()
+            .push(serde_json::json!({ "subtask": st, "weight": w }));
+    }
+    Ok(out)
 }

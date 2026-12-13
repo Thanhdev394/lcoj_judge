@@ -118,18 +118,28 @@
         <label style="flex:1">Dữ liệu ra (Output)
           <textarea id="t_outspec" rows="3" placeholder="Ví dụ: In ra tổng dãy số"></textarea>
         </label>
-        <label style="flex:1">Ghi chú (Note)
-          <textarea id="t_note" rows="3" placeholder="Ví dụ: Lưu ý đáp số vừa đủ 64-bit"></textarea>
+        <label style="flex:1">Ràng buộc &amp; Phân bổ điểm (Subtasks)
+          <textarea id="t_constraints" rows="3" placeholder="Ví dụ: 1 &lt;= N &lt;= 10^6&#10;Subtask 1 (50% số điểm): N &lt;= 100"></textarea>
         </label>
       </div>
-      <div class="row" style="align-items:stretch">
-        <label style="flex:1">Sample Input (đồng bộ với tab Tự sinh test)
-          <textarea id="t_sin" rows="4" placeholder="N&#10;1 2 3"></textarea>
-        </label>
-        <label style="flex:1">Sample Output (đồng bộ với tab Tự sinh test)
-          <textarea id="t_sout" rows="4" placeholder="6"></textarea>
-        </label>
+      <div class="row">
+        <button type="button" id="t_ins_subtask" class="secondary">Chèn mẫu Subtask</button>
+        <span class="muted">Chèn nhanh khung "Subtask 1 (50% số điểm): ..." vào ô Ràng buộc</span>
       </div>
+      <div class="row">
+        <strong>Samples (Đề bài)</strong>
+        <button type="button" id="t_sample_add" class="secondary">+ Thêm Sample</button>
+        <span class="muted">Sample 1 tự đồng bộ với tab Tự sinh test</span>
+      </div>
+      <div id="t_samples_list"></div>
+      <label class="muted">Ghi chú chung (Note - tùy chọn)
+        <textarea id="t_note" rows="2" placeholder="Ví dụ: Lưu ý đáp số vừa đủ 64-bit"></textarea>
+      </label>
+      <div class="row">
+        <button type="button" id="t_preview" class="secondary">Xem trước đề bài (LaTeX)</button>
+        <span class="muted">Kiểm tra hiển thị công thức toán trước khi lưu</span>
+      </div>
+      <div id="t_preview_box" class="hidden"></div>
       <div class="row">
         <label>Đề bài đính kèm (PDF hoặc nhiều ảnh, tối đa 20 MB)
           <input type="file" id="t_stmt_file" accept=".pdf,image/png,image/jpeg,image/webp" multiple>
@@ -449,6 +459,9 @@
 </div>
 
 <script src="/qrcode.js"></script>
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<script src="/vendor/katex/katex.min.js"></script>
+<script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script src="/app.js"></script>
 <script>
 let cid = null, contests = [], tasks = [], editingTask = null;
@@ -558,7 +571,14 @@ function taskAction(a, id) {
     $('t_ccheck_wrap').classList.toggle('hidden', $('t_mode').value !== 'cpp');
     $('t_tpl_bar').classList.toggle('hidden', $('t_mode').value !== 'cpp');
     $('t_inspec').value = t.input_spec || ''; $('t_outspec').value = t.output_spec || ''; $('t_note').value = t.note_text || '';
-    $('t_sin').value = t.sample_input || ''; $('t_sout').value = t.sample_output || '';
+    $('t_constraints').value = t.constraints_text || '';
+    // Nhieu Sample DMOJ: dung samples tu API; bai cu fallback tu sample_input/output.
+    if (t.samples && t.samples.length) {
+      taskSamples = t.samples.map(s => ({ input: s.input || '', output: s.output || '', note: s.note || '' }));
+    } else {
+      taskSamples = [{ input: t.sample_input || '', output: t.sample_output || '', note: '' }];
+    }
+    renderSampleBlocks();
     // Dong bo 2 chieu: chon cung bai o tab Tu sinh test.
     if ($('g_task').value !== '' + t.id) $('g_task').value = t.id;
     fillGenSampleFromTask(t.id);
@@ -572,9 +592,89 @@ function taskAction(a, id) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Nhieu Sample DMOJ (input / output / note rieng) + Xem truoc LaTeX
+// ---------------------------------------------------------------------------
+let taskSamples = [{ input: '', output: '', note: '' }];
+
+function renderSampleBlocks() {
+  const box = $('t_samples_list');
+  box.innerHTML = taskSamples.map((s, i) => {
+    const del = taskSamples.length > 1
+      ? ' <button type="button" class="danger t_sample_del" data-i="' + i + '">Xóa</button>' : '';
+    return '<div class="sample-block">' +
+      '<div class="sample-block-head"><strong>Sample ' + (i + 1) + '</strong>' + del + '</div>' +
+      '<div class="sample-grid">' +
+      '<label>Sample Input ' + (i + 1) +
+      '<textarea class="t_sin" data-i="' + i + '" rows="4" spellcheck="false">' + esc(s.input) + '</textarea></label>' +
+      '<label>Sample Output ' + (i + 1) +
+      '<textarea class="t_sout" data-i="' + i + '" rows="4" spellcheck="false">' + esc(s.output) + '</textarea></label>' +
+      '<label>Chú thích Sample ' + (i + 1) + ' (tùy chọn)' +
+      '<textarea class="t_snote" data-i="' + i + '" rows="4" placeholder="Giải thích riêng cho ví dụ này...">' + esc(s.note) + '</textarea></label>' +
+      '</div></div>';
+  }).join('');
+  box.querySelectorAll('textarea.t_sin').forEach(el => el.oninput = () => { taskSamples[+el.dataset.i].input = el.value; });
+  box.querySelectorAll('textarea.t_sout').forEach(el => el.oninput = () => { taskSamples[+el.dataset.i].output = el.value; });
+  box.querySelectorAll('textarea.t_snote').forEach(el => el.oninput = () => { taskSamples[+el.dataset.i].note = el.value; });
+  box.querySelectorAll('.t_sample_del').forEach(el => el.onclick = () => {
+    taskSamples.splice(+el.dataset.i, 1);
+    if (!taskSamples.length) taskSamples.push({ input: '', output: '', note: '' });
+    renderSampleBlocks();
+  });
+}
+$('t_sample_add').onclick = () => { taskSamples.push({ input: '', output: '', note: '' }); renderSampleBlocks(); };
+$('t_ins_subtask').onclick = () => {
+  const ta = $('t_constraints');
+  const tpl = 'Subtask 1 (50% số điểm): ...\nSubtask 2 (50% số điểm): ...';
+  ta.value = ta.value ? ta.value + '\n' + tpl : tpl;
+};
+// Ve 1 Sample mac dinh ngay khi mo trang (them moi bai).
+renderSampleBlocks();
+
+// Xem truoc de bai (dung renderStatement ben cong thi sinh + KaTeX).
+$('t_preview').onclick = () => {
+  const box = $('t_preview_box');
+  const parts = [];
+  const stmt = ($('t_stmt').value || '').trim();
+  if (stmt) parts.push('<div class="stmt-section"><h3>Đề bài</h3><div class="stmt-body">' + esc(stmt) + '</div></div>');
+  const ins = ($('t_inspec').value || '').trim();
+  if (ins) parts.push('<div class="stmt-section"><h3>Dữ liệu vào (Input)</h3><div class="stmt-body">' + esc(ins) + '</div></div>');
+  const outs = ($('t_outspec').value || '').trim();
+  if (outs) parts.push('<div class="stmt-section"><h3>Dữ liệu ra (Output)</h3><div class="stmt-body">' + esc(outs) + '</div></div>');
+  const cons = ($('t_constraints').value || '').trim();
+  if (cons) parts.push('<div class="stmt-section"><div class="constraints-card"><h3>Ràng buộc &amp; Phân bổ điểm (Subtasks)</h3><div class="stmt-body">' + esc(cons) + '</div></div></div>');
+  taskSamples.forEach((s, i) => {
+    const n = i + 1;
+    parts.push('<div class="dmoj-sample-block"><div class="dmoj-sample-title">Sample ' + n + '</div>');
+    if ((s.input || '').trim()) {
+      parts.push('<div class="sample-box"><div class="sample-label">Sample Input ' + n + '</div>' +
+        '<button class="copy-btn" data-copy="' + esc(s.input) + '">Copy</button><pre>' + esc(s.input) + '</pre></div>');
+    }
+    if ((s.output || '').trim()) {
+      parts.push('<div class="sample-box"><div class="sample-label">Sample Output ' + n + '</div>' +
+        '<button class="copy-btn" data-copy="' + esc(s.output) + '">Copy</button><pre>' + esc(s.output) + '</pre></div>');
+    }
+    if ((s.note || '').trim()) {
+      parts.push('<div class="stmt-section dmoj-sample-note"><h4>Giải thích Sample ' + n + '</h4><div class="stmt-body">' + esc(s.note) + '</div></div>');
+    }
+    parts.push('</div>');
+  });
+  const note = ($('t_note').value || '').trim();
+  if (note) parts.push('<div class="stmt-section"><h3>Ghi chú (Note)</h3><div class="stmt-body">' + esc(note) + '</div></div>');
+  if (!parts.length) parts.push('<p class="muted">Chưa có nội dung đề để xem trước.</p>');
+  box.innerHTML = '<div class="preview-head"><strong>Xem trước đề bài (học sinh sẽ thấy)</strong>' +
+    '<button type="button" id="t_preview_close" class="secondary">Đóng</button></div>' + parts.join('');
+  box.classList.remove('hidden');
+  $('t_preview_close').onclick = () => box.classList.add('hidden');
+  if (window.lcojRenderMath) window.lcojRenderMath(box);
+};
+
 function resetTask() {
   editingTask = null; $('t_title').textContent = 'Thêm bài thi'; $('t_code').disabled = false;
-  ['t_code', 't_name', 't_in', 't_out', 't_stmt', 't_inspec', 't_outspec', 't_note', 't_sin', 't_sout'].forEach(i => $(i).value = '');
+  ['t_code', 't_name', 't_in', 't_out', 't_stmt', 't_inspec', 't_outspec', 't_note', 't_constraints'].forEach(i => $(i).value = '');
+  taskSamples = [{ input: '', output: '', note: '' }];
+  renderSampleBlocks();
+  $('t_preview_box').classList.add('hidden'); $('t_preview_box').innerHTML = '';
   $('t_tl').value = 1000; $('t_ml').value = 256; $('t_score').value = 100; $('t_io').value = 'auto'; $('t_checker').value = 'token'; $('t_eps').value = '0.000001'; $('t_pos').value = 0;
   $('t_scoring').value = 'test';
   $('t_mode').value = 'diff'; $('t_ccheck').value = '';
@@ -821,7 +921,9 @@ $('t_save').onclick = async () => {
       io_mode: $('t_io').value, input_file: $('t_in').value, output_file: $('t_out').value, checker: $('t_checker').value,
       float_eps: +$('t_eps').value, position: +$('t_pos').value,
       input_spec: $('t_inspec').value, output_spec: $('t_outspec').value, note_text: $('t_note').value,
-      sample_input: $('t_sin').value, sample_output: $('t_sout').value,
+      constraints_text: $('t_constraints').value,
+      // Backend luu vao samples_json va dong bo samples[0] vao sample_input/sample_output.
+      samples: taskSamples.map(s => ({ input: s.input, output: s.output, note: s.note })),
       checker_mode: $('t_mode').value,
       checker_code: $('t_mode').value === 'cpp' ? $('t_ccheck').value : '',
       scoring_mode: $('t_scoring').value };

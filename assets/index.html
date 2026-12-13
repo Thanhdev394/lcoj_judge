@@ -72,6 +72,9 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<script src="/vendor/katex/katex.min.js"></script>
+<script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script src="/app.js"></script>
 <script>
 let me = null, tasks = [], current = null, serverSkew = 0, contest = null, camVideo = null;
@@ -129,21 +132,51 @@ function renderStatement(t) {
     parts.push('<div class="stmt-section"><h3>Dữ liệu ra (Output)</h3><div class="stmt-body">' + esc(t.output_spec) + '</div></div>');
   }
 
-  // Khung sample co nut Copy.
-  const sampleIn = t.sample_input != null ? t.sample_input : '';
-  const sampleOut = t.sample_output != null ? t.sample_output : '';
-  if ((sampleIn && sampleIn.trim()) || (sampleOut && sampleOut.trim())) {
+  // Khung Rang buoc & Phan bo diem (Subtasks) - nam ngay tren khu Sample.
+  if (t.constraints_text && t.constraints_text.trim()) {
+    parts.push('<div class="stmt-section"><div class="constraints-card">' +
+      '<h3>Ràng buộc &amp; Phân bổ điểm (Subtasks)</h3>' +
+      '<div class="stmt-body">' + esc(t.constraints_text) + '</div></div></div>');
+  } else if (t.scoring_mode === 'subtask' && t.subtask_weights && t.subtask_weights.length) {
+    const wrows = t.subtask_weights.map(w =>
+      '<li>Subtask ' + w.subtask + ': ' + w.weight + '% số điểm</li>').join('');
+    parts.push('<div class="stmt-section"><div class="constraints-card">' +
+      '<h3>Ràng buộc &amp; Phân bổ điểm (Subtasks)</h3>' +
+      '<ul class="subtask-weight-list">' + wrows + '</ul></div></div>');
+  }
+
+  // Nhieu Sample theo cum doc DMOJ: moi cum 1 tieu de + input + output + ghi chu rieng.
+  const samples = (t.samples && t.samples.length)
+    ? t.samples
+    : [{ input: t.sample_input != null ? t.sample_input : '', output: t.sample_output != null ? t.sample_output : '', note: '' }];
+  const sampleIn = samples[0] ? samples[0].input : '';
+  const sampleOut = samples[0] ? samples[0].output : '';
+  const hasSamples = samples.some(s => ((s.input || '').trim() || (s.output || '').trim()));
+  if (hasSamples) {
     parts.push('<div class="stmt-section"><h3>Sample</h3>');
-    if (sampleIn && sampleIn.trim()) {
-      parts.push('<div class="sample-box"><div class="sample-label">Sample Input</div>' +
-        '<button class="copy-btn" data-copy="' + esc(sampleIn) + '">Copy</button>' +
-        '<pre>' + esc(sampleIn) + '</pre></div>');
-    }
-    if (sampleOut && sampleOut.trim()) {
-      parts.push('<div class="sample-box"><div class="sample-label">Sample Output</div>' +
-        '<button class="copy-btn" data-copy="' + esc(sampleOut) + '">Copy</button>' +
-        '<pre>' + esc(sampleOut) + '</pre></div>');
-    }
+    samples.forEach((s, i) => {
+      const n = i + 1;
+      const sin = s.input != null ? s.input : '';
+      const sout = s.output != null ? s.output : '';
+      const snote = s.note != null ? s.note : '';
+      parts.push('<div class="dmoj-sample-block">');
+      parts.push('<div class="dmoj-sample-title">Sample ' + n + '</div>');
+      if (sin.trim()) {
+        parts.push('<div class="sample-box"><div class="sample-label">Sample Input ' + n + '</div>' +
+          '<button class="copy-btn" data-copy="' + esc(sin) + '">Copy</button>' +
+          '<pre>' + esc(sin) + '</pre></div>');
+      }
+      if (sout.trim()) {
+        parts.push('<div class="sample-box"><div class="sample-label">Sample Output ' + n + '</div>' +
+          '<button class="copy-btn" data-copy="' + esc(sout) + '">Copy</button>' +
+          '<pre>' + esc(sout) + '</pre></div>');
+      }
+      if (snote.trim()) {
+        parts.push('<div class="dmoj-sample-note"><h4>Giải thích Sample ' + n + '</h4>' +
+          '<div class="stmt-body">' + esc(snote) + '</div></div>');
+      }
+      parts.push('</div>');
+    });
     parts.push('</div>');
   }
 
@@ -210,6 +243,7 @@ function selectTask(id) {
   document.getElementById('taskListPane').classList.add('hidden');
   document.getElementById('problemLayout').classList.remove('hidden');
   document.getElementById('stmtPane').innerHTML = renderStatement(t);
+  if (window.lcojRenderMath) window.lcojRenderMath(document.getElementById('stmtPane'));
   document.getElementById('taskInfo').innerHTML = renderTaskInfo(t);
   document.getElementById('submitPane').classList.remove('hidden');
   document.getElementById('subPane').classList.remove('hidden');
