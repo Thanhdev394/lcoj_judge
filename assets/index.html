@@ -8,7 +8,7 @@
 </head>
 <body>
 <div class="topbar">
-  <span class="brand">LCOJ-Judge</span>
+  <button type="button" class="brand" id="brandBtn" title="Quay về danh sách bài thi">LCOJ-Judge</button>
   <span id="contestName" class="muted"></span>
   <span class="spacer"></span>
   <span id="clock" class="clock hidden"></span>
@@ -237,6 +237,12 @@ function backToList() {
   loadTasks();
 }
 document.getElementById('backToList').onclick = (ev) => { ev.preventDefault(); backToList(); };
+// Nhan thuong hieu LCOJ-Judge: thoat chi tieu / nop bai, quay danh sach bai thi cuon len dau trang.
+document.getElementById('brandBtn').onclick = () => {
+  backToList();
+  document.getElementById('detailPane').classList.add('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 document.getElementById('jumpSubmit').onclick = () => {
   document.getElementById('submitPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
   setTimeout(() => document.getElementById('code').focus(), 350);

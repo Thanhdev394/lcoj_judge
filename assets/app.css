@@ -24,6 +24,20 @@ h3 { font-size: 15px; }
 
 .topbar { background: var(--navy); color: #fff; display: flex; align-items: center; gap: 16px; padding: 10px 18px; }
 .topbar .brand { font-weight: 700; font-size: 17px; letter-spacing: .3px; }
+/* Nhan LCOJ-Judge tren cong thi sinh: khoi nut bam quay ve danh sach bai thi. */
+.topbar button.brand {
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: .3px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .16);
+  color: #e8edff;
+  cursor: pointer;
+  font-family: inherit;
+}
+.topbar button.brand:hover { background: rgba(255, 255, 255, .18); }
 .topbar .spacer { flex: 1; }
 .topbar a { color: #cdd7ee; }
 .topbar .clock { font-variant-numeric: tabular-nums; font-weight: 600; background: var(--navy2); padding: 4px 10px; border-radius: 6px; }
@@ -93,9 +107,29 @@ table.board td.cell small { display: block; font-weight: 400; font-size: 11px; o
 .cell-wrong { background: #fecaca; color: #7f1d1d; }
 .cell-pending { background: var(--purple); color: #fff; animation: blink 1s infinite; }
 @keyframes blink { 0% { opacity: 1; } 50% { opacity: .45; } 100% { opacity: 1; } }
-tr.topk td.rank, tr.topk td.name { background: #eaf7ee; }
+/* Nen xanh duong chi cho cac dong index < K (tr.topk = admitted). */
+tr.topk td.rank, tr.topk td.name, tr.topk td.cls { background: #dcfce7; }
 tr.topk-last td { border-bottom: 3px solid var(--ok-dark); }
-tr.cutline-note td { background: #ecfdf3; color: var(--ok-dark); font-weight: 600; text-align: left; border-bottom: 0; padding: 2px 8px; font-size: 12px; }
+/* Cot Lop tren bang diem: pill can giua; logo truong dung ben ho ten. */
+table.board td.cls { text-align: center; white-space: nowrap; }
+.class-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 600;
+}
+.school-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+  margin-right: 4px;
+  background: #fff;
+}
 .tie { color: var(--bad); font-weight: 700; font-size: 11px; }
 .firsttag { background: #052e16; color: #fff; border-radius: 3px; padding: 0 4px; font-size: 11px; margin-right: 4px; }
 .banner { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; }

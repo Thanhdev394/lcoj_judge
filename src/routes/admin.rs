@@ -1134,14 +1134,15 @@ async fn insert_student(
     full_name: &str,
     class_name: &str,
     password: &str,
+    school_id: Option<i64>,
 ) -> Result<bool, sqlx::Error> {
     let salt = new_salt();
     let hash = hash_password(&salt, password);
     // Luu mat khau goc vao ca initial_password (cu) va plain_ticket_pwd (moi,
     // giao vien mo DB Browser for SQLite thay truc tiep) de khong lam gian doan cong cu cu.
     let r = sqlx::query(
-        "INSERT OR IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password, plain_ticket_pwd) \
-         VALUES (?,?,?,'student',?,?,?,?)",
+        "INSERT OR IGNORE INTO users (username, full_name, class_name, role, salt, password_hash, initial_password, plain_ticket_pwd, school_id) \
+         VALUES (?,?,?,'student',?,?,?,?,?)",
     )
     .bind(username)
     .bind(full_name)
@@ -1150,6 +1151,7 @@ async fn insert_student(
     .bind(&hash)
     .bind(password)
     .bind(password)
+    .bind(school_id)
     .execute(pool)
     .await?;
     Ok(r.rows_affected() > 0)
@@ -1164,6 +1166,8 @@ pub struct GenUsersReq {
     pub width: Option<usize>,
     pub class_name: Option<String>,
     pub password_len: Option<usize>,
+    /// Don vi (truong) gan cho ca lo tai khoan nay.
+    pub school_id: Option<i64>,
 }
 
 fn sbd_name(prefix: &str, num: i64, width: usize) -> String {
@@ -1193,7 +1197,7 @@ pub async fn generate_users(
         let username = sbd_name(&prefix, start + i, width);
         let password = gen_password(req.password_len.unwrap_or(6));
         let name = format!("Thi sinh {username}");
-        if insert_student(&state.pool, &username, &name, &class_name, &password).await? {
+        if insert_student(&state.pool, &username, &name, &class_name, &password, req.school_id).await? {
             created.push(json!({ "username": username, "password": password }));
         } else {
             skipped += 1;
@@ -1208,6 +1212,8 @@ pub struct ImportQuery {
     pub start: Option<i64>,
     pub width: Option<usize>,
     pub password_len: Option<usize>,
+    /// Don vi mac dinh gan cho dong thieu cot "Don vi"/"Truong".
+    pub school_id: Option<i64>,
 }
 
 pub async fn import_users(
@@ -1226,7 +1232,28 @@ pub async fn import_users(
     let mut counter = q.start.unwrap_or(1).max(0);
     let mut created = Vec::new();
     let mut updated = 0usize;
+    // Don vi (truong) tu cot Excel "Don vi"/"Truong" - ten phai trung ten trong danh muc.
+    let mut school_cache: std::collections::HashMap<String, Option<i64>> = std::collections::HashMap::new();
     for s in &students {
+        let school_id = match s.don_vi.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            // Cot Excel khong co: dung don vi mac dinh (dropdown khi nap).
+            None => q.school_id,
+            Some(name) => {
+                if let Some(hit) = school_cache.get(name) {
+                    *hit
+                } else {
+                    let hit: Option<i64> = sqlx::query_scalar("SELECT id FROM schools WHERE name=?")
+                        .bind(name)
+                        .fetch_optional(&state.pool)
+                        .await?;
+                    if hit.is_none() {
+                        println!("[import] khong tim thay don vi '{name}' - thi sinh bo qua khong gan");
+                    }
+                    school_cache.insert(name.to_string(), hit);
+                    hit
+                }
+            }
+        };
         let username = match &s.sbd {
             Some(v) => v.clone(),
             None => {
@@ -1246,14 +1273,15 @@ pub async fn import_users(
             }
         };
         let password = gen_password(q.password_len.unwrap_or(6));
-        if insert_student(&state.pool, &username, &s.full_name, &s.class_name, &password).await? {
+        if insert_student(&state.pool, &username, &s.full_name, &s.class_name, &password, school_id).await? {
             created.push(json!({ "username": username, "full_name": s.full_name, "password": password }));
         } else {
             sqlx::query(
-                "UPDATE users SET full_name=?, class_name=? WHERE username=? AND role='student'",
+                "UPDATE users SET full_name=?, class_name=?, school_id=? WHERE username=? AND role='student'",
             )
             .bind(&s.full_name)
             .bind(&s.class_name)
+            .bind(school_id)
             .bind(&username)
             .execute(&state.pool)
             .await?;
@@ -1267,7 +1295,11 @@ pub async fn list_users(State(state): State<Shared>, headers: HeaderMap) -> ApiR
     require_admin(&state, &headers)?;
     // Doc mat khau goc tu cot plain_ticket_pwd (giao vien xem truc tiep tren DB Browser for SQLite).
     let rows = sqlx::query(
-        "SELECT id, username, full_name, class_name, role, plain_ticket_pwd FROM users ORDER BY role, username",
+        "SELECT u.id, u.username, u.full_name, u.class_name, u.role, u.plain_ticket_pwd, \
+                u.school_id, COALESCE(s.name, '') AS school_name, COALESCE(s.logo_url, '') AS school_logo, \
+                CASE WHEN s.logo_data IS NULL THEN 0 ELSE 1 END AS school_has_logo \
+         FROM users u LEFT JOIN schools s ON s.id = u.school_id \
+         ORDER BY u.role, u.username",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -1279,9 +1311,15 @@ pub async fn list_users(State(state): State<Shared>, headers: HeaderMap) -> ApiR
         let class_name: String = r.try_get("class_name")?;
         let role: String = r.try_get("role")?;
         let pw: String = r.try_get("plain_ticket_pwd")?;
+        let school_id: Option<i64> = r.try_get("school_id")?;
+        let school_name: String = r.try_get("school_name")?;
+        let school_logo: String = r.try_get("school_logo")?;
+        let school_has_logo: i64 = r.try_get("school_has_logo")?;
         out.push(json!({
             "id": id, "username": username, "full_name": full_name,
-            "class_name": class_name, "role": role, "plain_ticket_pwd": pw
+            "class_name": class_name, "role": role, "plain_ticket_pwd": pw,
+            "school_id": school_id, "school_name": school_name,
+            "school_logo": school_logo, "school_has_logo": school_has_logo
         }));
     }
     Ok(Json(json!({ "count": out.len(), "users": out })))
@@ -1347,6 +1385,8 @@ pub struct UpdateUserReq {
     pub username: Option<String>,
     pub full_name: Option<String>,
     pub class_name: Option<String>,
+    /// Don vi (truong) - null/missing thi giu nguyen; gui null ro rang thi bo gan.
+    pub school_id: Option<Option<i64>>,
 }
 
 /// PUT /api/admin/users/:id - sua SBD / ho ten / lop.
@@ -1394,6 +1434,14 @@ pub async fn update_user(
     .bind(id)
     .execute(&state.pool)
     .await?;
+    // school_id co y nghia rieng: None = khong gui (giu nguyen), Some(None) = bo gan (NULL).
+    if let Some(school_id) = req.school_id {
+        sqlx::query("UPDATE users SET school_id=?1 WHERE id=?2")
+            .bind(school_id)
+            .bind(id)
+            .execute(&state.pool)
+            .await?;
+    }
     let _ = role;
     Ok(Json(json!({ "ok": true, "id": id })))
 }
@@ -1490,8 +1538,9 @@ pub async fn tickets_pdf(
     let contest = resolve_contest(&state.pool, q.contest_id).await?;
     let class = q.class_name.clone().unwrap_or_default();
     let rows = sqlx::query(
-        "SELECT username, full_name, class_name, plain_ticket_pwd FROM users \
-         WHERE role='student' AND (?='' OR class_name=?) ORDER BY username",
+        "SELECT u.username, u.full_name, u.class_name, u.plain_ticket_pwd, COALESCE(s.name, '') AS school \
+         FROM users u LEFT JOIN schools s ON s.id = u.school_id \
+         WHERE u.role='student' AND (?='' OR u.class_name=?) ORDER BY u.username",
     )
     .bind(&class)
     .bind(&class)
@@ -1504,6 +1553,7 @@ pub async fn tickets_pdf(
             full_name: r.try_get("full_name")?,
             class_name: r.try_get("class_name")?,
             password: r.try_get("plain_ticket_pwd")?,
+            school: r.try_get("school")?,
         });
     }
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("localhost");
@@ -1591,6 +1641,173 @@ pub async fn rejudge_task(State(state): State<Shared>, headers: HeaderMap, Path(
         let _ = state.queue.send(*sid);
     }
     Ok(Json(json!({ "queued": ids.len() })))
+}
+
+// ---------------------------------------------------------------------------
+// Don vi (truong)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct SchoolIn {
+    pub name: String,
+    pub logo_url: Option<String>,
+    /// Anh logo tai len duoi dang data URL (data:image/png;base64,...).
+    pub logo_file: Option<String>,
+}
+
+/// Tach data URL -> (bytes, mime). Tra ve None neu khong phai data URL hop le.
+fn parse_data_url(s: &str) -> Option<(Vec<u8>, String)> {
+    let rest = s.strip_prefix("data:")?;
+    let (head, payload) = rest.split_once(',')?;
+    let mime = head.split(';').next().unwrap_or("application/octet-stream").to_string();
+    if !head.contains(";base64") {
+        return None;
+    }
+    let bytes = b64_decode(payload).ok()?;
+    Some((bytes, mime))
+}
+
+/// GET /api/admin/schools - danh sach don vi (truong).
+pub async fn list_schools(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Vec<crate::models::School>>> {
+    require_admin(&state, &headers)?;
+    let rows = sqlx::query_as::<_, crate::models::School>(
+        "SELECT s.id, s.name, s.logo_url, s.logo_mime, \
+                CASE WHEN s.logo_data IS NULL THEN 0 ELSE 1 END AS has_logo, \
+                (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id AND u.role='student') AS student_count \
+         FROM schools s ORDER BY s.id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+/// POST /api/admin/schools - them don vi (co the gui anh logo data URL).
+pub async fn create_school(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<SchoolIn>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let name = req.name.trim().to_string();
+    if name.is_empty() || name.len() > 100 {
+        return Err(ApiError::bad("ten don vi 1-100 ky tu"));
+    }
+    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM schools WHERE name=?")
+        .bind(&name)
+        .fetch_one(&state.pool)
+        .await?;
+    if dup > 0 {
+        return Err(ApiError::bad(format!("don vi '{name}' da ton tai")));
+    }
+    let logo_url = req.logo_url.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    let mut logo_data: Option<Vec<u8>> = None;
+    let mut logo_mime: Option<String> = None;
+    if let Some(f) = req.logo_file.as_deref().filter(|v| !v.is_empty()) {
+        let (bytes, mime) = parse_data_url(f).ok_or_else(|| ApiError::bad("logo_file khong phai data URL hop le"))?;
+        logo_data = Some(bytes);
+        logo_mime = Some(mime);
+    }
+    let id: i64 = sqlx::query(
+        "INSERT INTO schools (name, logo_url, logo_data, logo_mime, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now')) RETURNING id",
+    )
+    .bind(&name)
+    .bind(&logo_url)
+    .bind(&logo_data)
+    .bind(&logo_mime)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(json!({ "ok": true, "id": id, "name": name })))
+}
+
+/// PUT /api/admin/schools/:id - sua ten / logo.
+/// logo_file rong ("") de xoa anh da tai len; null de giu nguyen.
+pub async fn update_school(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<SchoolIn>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let name = req.name.trim().to_string();
+    if name.is_empty() || name.len() > 100 {
+        return Err(ApiError::bad("ten don vi 1-100 ky tu"));
+    }
+    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM schools WHERE name=? AND id!=?")
+        .bind(&name)
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    if dup > 0 {
+        return Err(ApiError::bad(format!("don vi '{name}' da ton tai")));
+    }
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM schools WHERE id=?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    if exists == 0 {
+        return Err(ApiError::not_found("school not found"));
+    }
+    let logo_url = req.logo_url.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    sqlx::query("UPDATE schools SET name=?1, logo_url=?2 WHERE id=?3")
+        .bind(&name)
+        .bind(&logo_url)
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if let Some(f) = req.logo_file.as_deref() {
+        if f.is_empty() {
+            sqlx::query("UPDATE schools SET logo_data=NULL, logo_mime=NULL WHERE id=?")
+                .bind(id)
+                .execute(&state.pool)
+                .await?;
+        } else {
+            let (bytes, mime) = parse_data_url(f).ok_or_else(|| ApiError::bad("logo_file khong phai data URL hop le"))?;
+            sqlx::query("UPDATE schools SET logo_data=?1, logo_mime=?2 WHERE id=?3")
+                .bind(&bytes)
+                .bind(&mime)
+                .bind(id)
+                .execute(&state.pool)
+                .await?;
+        }
+    }
+    Ok(Json(json!({ "ok": true, "id": id, "name": name })))
+}
+
+/// DELETE /api/admin/schools/:id - xoa don vi (users.school_id tu SET NULL).
+pub async fn delete_school(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let r = sqlx::query("DELETE FROM schools WHERE id=?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(ApiError::not_found("school not found"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// GET /api/schools/:id/logo - anh logo da tai len (dung cho bang xep hang + danh sach).
+pub async fn school_logo(State(state): State<Shared>, Path(id): Path<i64>) -> Result<axum::response::Response, ApiError> {
+    let row: Option<(Vec<u8>, Option<String>)> = sqlx::query_as("SELECT logo_data, logo_mime FROM schools WHERE id=?")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some((data, mime)) = row else {
+        return Err(ApiError::not_found("logo not found"));
+    };
+    let mime = mime.unwrap_or_else(|| "image/png".into());
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "public, max-age=3600".to_string()),
+        ],
+        data,
+    )
+        .into_response())
 }
 
 #[cfg(test)]

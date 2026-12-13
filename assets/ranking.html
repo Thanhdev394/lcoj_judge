@@ -20,7 +20,7 @@
       <button id="unfreezeBtn" class="freeze-btn">Giải băng bảng điểm (Unfreeze)</button>
     </div>
 
-    <label for="search">Tìm SBD / họ tên</label>
+    <label for="search">Tìm SBD / họ tên / lớp / tên trường</label>
     <input id="search" placeholder="Nhập để lọc...">
     <label for="kInput">Chỉ tiêu trúng tuyển (K)</label>
     <input id="kInput" type="number" min="0" step="1" value="0">
@@ -93,7 +93,7 @@ function render() {
   if (!board) return;
   const q = document.getElementById('search').value.trim().toLowerCase();
   const thead = document.querySelector('#board thead');
-  thead.innerHTML = '<tr><th>Hạng</th><th>SBD</th><th>Họ và tên</th>' +
+  thead.innerHTML = '<tr><th>Hạng</th><th>SBD</th><th>Họ và tên</th><th>Lớp</th>' +
     board.tasks.map(t => '<th title="' + esc(t.title) + '">' + esc(t.code) + '<br><small class="muted">' + t.max_score + '</small></th>').join('') +
     '<th>Tổng</th><th>Phút</th></tr>';
   const tb = document.querySelector('#board tbody');
@@ -102,17 +102,23 @@ function render() {
   const k = board.k;
   const meId = board.current_user_id;
   rows.forEach((r, i) => {
-    if (q && r.username.toLowerCase().indexOf(q) < 0 && r.full_name.toLowerCase().indexOf(q) < 0) return;
+    if (q && r.username.toLowerCase().indexOf(q) < 0 && r.full_name.toLowerCase().indexOf(q) < 0 &&
+        (r.class_name || '').toLowerCase().indexOf(q) < 0 && (r.school_name || '').toLowerCase().indexOf(q) < 0) return;
     const lastTop = k > 0 && i === Math.min(k, rows.length) - 1;
     const isMe = meId != null && r.user_id === meId;
     const cls = (r.admitted ? 'topk ' : '') + (lastTop ? 'topk-last ' : '') + (isMe ? 'row-me' : '');
+    // Logo don vi (truong) dung ben canh ho ten; onerror an di neu loi tai.
+    const schoolLogo = r.school_name
+      ? '<img class="school-logo" src="' + esc(r.school_logo || '') + '" alt="" title="' + esc(r.school_name) +
+        '" onerror="this.style.display=\'none\'"> '
+      : '';
     html += '<tr class="' + cls + '" data-user="' + r.user_id + '"><td class="rank"><b>' + r.rank + '</b>' + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '') + '</td>' +
-      '<td>' + esc(r.username) + '</td><td class="name">' + esc(r.full_name) + (isMe ? ' <span class="me-tag">(Bạn)</span>' : '') + (r.class_name ? ' <span class="muted">(' + esc(r.class_name) + ')</span>' : '') + '</td>' +
+      '<td>' + esc(r.username) + '</td><td class="name">' + schoolLogo + esc(r.full_name) + (isMe ? ' <span class="me-tag">(Bạn)</span>' : '') + '</td>' +
+      '<td class="cls">' + (r.class_name ? '<span class="class-badge">' + esc(r.class_name) + '</span>' : '') + '</td>' +
       r.cells.map((c, j) => cellHtml(c, board.tasks[j])).join('') +
       '<td><b>' + r.total.toFixed(2) + '</b></td><td>' + r.penalty_min + '</td></tr>';
-    if (lastTop) html += '<tr class="cutline-note"><td colspan="' + (5 + board.tasks.length) + '">Vạch trúng tuyển: Top ' + k + '</td></tr>';
   });
-  tb.innerHTML = html || '<tr><td colspan="' + (5 + board.tasks.length) + '" class="muted">Chưa có thí sinh.</td></tr>';
+  tb.innerHTML = html || '<tr><td colspan="' + (6 + board.tasks.length) + '" class="muted">Chưa có thí sinh.</td></tr>';
 
   const tie = document.getElementById('tieBanner');
   if (board.tie_warning) { tie.classList.remove('hidden'); tie.textContent = 'Cảnh báo: có thí sinh đồng điểm tại ranh giới Top ' + k + '. Cần xét thêm tiêu chí phụ.'; }

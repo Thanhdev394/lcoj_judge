@@ -20,6 +20,8 @@ pub struct Ticket {
     pub full_name: String,
     pub class_name: String,
     pub password: String,
+    /// Ten don vi (truong) - rong neu thi sinh khong gan don vi.
+    pub school: String,
 }
 
 fn line(layer: &PdfLayerReference, x1: f32, y1: f32, x2: f32, y2: f32) {
@@ -85,13 +87,17 @@ pub fn render(tickets: &[Ticket], contest_name: &str, login_url: &str) -> Result
                 Mm(top - 19.0),
                 &font,
             );
-            layer.use_text(
-                format!("Lop: {}", clip(&fold_vi(&t.class_name), 30)),
-                10.0,
-                Mm(x),
-                Mm(top - 24.0),
-                &font,
-            );
+            // Dong lop ghep ten don vi (truong) de khong lam phong layout the (8 hang).
+            let lop_line = if t.school.is_empty() {
+                format!("Lop: {}", clip(&fold_vi(&t.class_name), 30))
+            } else {
+                format!(
+                    "Lop: {} - {}",
+                    clip(&fold_vi(&t.class_name), 16),
+                    clip(&fold_vi(&t.school), 28)
+                )
+            };
+            layer.use_text(lop_line, 10.0, Mm(x), Mm(top - 24.0), &font);
             layer.use_text(format!("Mat khau: {}", clip(&t.password, 30)), 13.0, Mm(x), Mm(top - 30.0), &bold);
             layer.use_text(format!("Dang nhap: {url}"), 7.0, Mm(x), Mm(top - 34.0), &font);
         }
@@ -114,6 +120,7 @@ mod tests {
                 full_name: "Nguy\u{1ec5}n V\u{103}n A".into(),
                 class_name: "10A".into(),
                 password: "abc123".into(),
+                school: "Truong THPT Lo Cai".into(),
             })
             .collect();
         let bytes = render(&tickets, "Ky thi thu", "http://localhost:8080").unwrap();

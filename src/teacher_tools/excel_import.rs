@@ -15,6 +15,8 @@ pub struct StudentRow {
     pub sbd: Option<String>,
     pub full_name: String,
     pub class_name: String,
+    /// Ten don vi (truong) doc tu cot "Don vi"/"Truong" - tuy chon.
+    pub don_vi: Option<String>,
 }
 
 /// Bo dau tieng Viet de so khop ten cot va in PDF voi phong chu co ban.
@@ -52,6 +54,7 @@ struct Cols {
     ten: Option<usize>,
     full: Option<usize>,
     lop: Option<usize>,
+    don_vi: Option<usize>,
 }
 
 fn detect_header(row: &[String]) -> Option<Cols> {
@@ -64,6 +67,7 @@ fn detect_header(row: &[String]) -> Option<Cols> {
             "ten" => c.ten = Some(i),
             "ho va ten" | "ho ten" | "hoten" | "ten hoc sinh" | "ten thi sinh" => c.full = Some(i),
             "lop" => c.lop = Some(i),
+            "don vi" | "truong" | "truong hoc" | "don vi truong" | "donvi" => c.don_vi = Some(i),
             _ => {}
         }
     }
@@ -92,7 +96,7 @@ pub fn parse_grid(grid: &[Vec<String>]) -> Result<Vec<StudentRow>, String> {
         .ok_or_else(|| {
             "khong tim thay dong tieu de (can cot 'Ho va ten' hoac 'Ho dem' + 'Ten')".to_string()
         })?;
-    let used_cols = [cols.sbd, cols.ho_dem, cols.ten, cols.full, cols.lop].iter().flatten().count();
+    let used_cols = [cols.sbd, cols.ho_dem, cols.ten, cols.full, cols.lop, cols.don_vi].iter().flatten().count();
     let mut out = Vec::new();
     for row in &grid[header_idx + 1..] {
         let non_empty = row.iter().filter(|c| !c.trim().is_empty()).count();
@@ -112,10 +116,12 @@ pub fn parse_grid(grid: &[Vec<String>]) -> Result<Vec<StudentRow>, String> {
             continue;
         }
         let sbd = normalize_spaces(&get(row, cols.sbd));
+        let don_vi = normalize_spaces(&get(row, cols.don_vi));
         out.push(StudentRow {
             sbd: if sbd.is_empty() { None } else { Some(sbd) },
             full_name: name,
             class_name: normalize_spaces(&get(row, cols.lop)),
+            don_vi: if don_vi.is_empty() { None } else { Some(don_vi) },
         });
     }
     if out.is_empty() {
@@ -171,5 +177,25 @@ mod tests {
     #[test]
     fn folds_diacritics() {
         assert_eq!(fold_vi("Nguy\u{1ec5}n \u{110}\u{1ee9}c"), "Nguyen Duc");
+    }
+
+    #[test]
+    fn reads_school_column_don_vi() {
+        let grid = vec![
+            row(&["SBD", "Ho va ten", "Lop", "Don vi"]),
+            row(&["TS001", "Nguyen Van An", "10A", "Truong THPT Lo Cai"]),
+            row(&["TS002", "Tran Thi Binh", "10B", ""]),
+        ];
+        let r = parse_grid(&grid).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].don_vi.as_deref(), Some("Truong THPT Lo Cai"));
+        assert_eq!(r[1].don_vi, None);
+        // Cot "Truong" cung duoc doc.
+        let grid2 = vec![
+            row(&["Ho va ten", "Truong"]),
+            row(&["Le Van C", "THCS Le Quy Don"]),
+        ];
+        let r2 = parse_grid(&grid2).unwrap();
+        assert_eq!(r2[0].don_vi.as_deref(), Some("THCS Le Quy Don"));
     }
 }
