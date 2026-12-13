@@ -90,14 +90,20 @@ pub async fn list_tasks(
         let t: i64 = r.try_get("tries")?;
         best.insert(tid, (b, t));
     }
+    let weights = crate::models::subtask_weights(&state.pool).await.unwrap_or_default();
     let list: Vec<Value> = tasks
         .into_iter()
         .map(|t| {
             let (b, tries) = best.get(&t.id).copied().unwrap_or((0.0, 0));
-            let mut v = serde_json::to_value(&t).unwrap_or(Value::Null);
+            let mut v = crate::models::task_json(&t);
             if let Value::Object(m) = &mut v {
                 m.insert("best".into(), json!(b));
                 m.insert("tries".into(), json!(tries));
+                if t.scoring_mode == "subtask" {
+                    if let Some(w) = weights.get(&t.id) {
+                        m.insert("subtask_weights".into(), json!(w));
+                    }
+                }
             }
             v
         })

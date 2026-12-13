@@ -25,6 +25,26 @@ function esc(s) {
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
+/* Render cong thong toan KaTeX (offline) trong mot the. Bo qua pre/code/
+   textarea/script/style de khong bien dang du lieu mau Sample Input/Output. */
+function lcojRenderMath(el) {
+  if (!el || typeof window.renderMathInElement !== 'function') return;
+  try {
+    window.renderMathInElement(el, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: false },
+        { left: '\\[', right: '\\]', display: true },
+        { left: '\\(', right: '\\)', display: false }
+      ],
+      ignoredTags: ['pre', 'code', 'textarea', 'script', 'style']
+    });
+  } catch (e) {
+    console.warn('[katex]', e);
+  }
+}
+window.lcojRenderMath = lcojRenderMath;
+
 function fmtDur(sec) {
   sec = Math.max(0, Math.floor(sec));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;

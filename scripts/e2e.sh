@@ -1310,4 +1310,106 @@ curl -sf "$BASE/admin" | grep -q 'tn_save' || fail "admin.html thieu khui tunnel
 curl -sf "$BASE/qrcode.js" | grep -q 'LCOJ_QR' || fail "qrcode.js khong duoc phuc vu"
 log "FE static: proctor conditional + admin tunnel + qrcode.js OK"
 
+# ---------------------------------------------------------------------------
+# Y. Nhieu Sample DMOJ + Rang buoc Subtask + KaTeX offline
+# ---------------------------------------------------------------------------
+# Y1. Tao bai moi voi 2 cum sample (note rieng) + constraints_text.
+nt_payload=$(python3 - <<'PYEOF'
+import json
+print(json.dumps({
+    "code": "SAMPLES_DEMO",
+    "title": "Bai mau nhieu sample",
+    "statement_text": "Tinh tong day so. Voi $a + b$ va dai so $x^2 + y^2$.",
+    "input_spec": "Dau tien la N, sau do N so nguyen.",
+    "output_spec": "In ra tong.",
+    "constraints_text": "1 <= N <= 100\nSubtask 1 (60%): N <= 10\nSubtask 2 (40%): N <= 100",
+    "samples": [
+        {"input": "3\n1 2 3", "output": "6", "note": "Tong ba so"},
+        {"input": "2\n4 5", "output": "9", "note": "Tong hai so"}
+    ],
+    "scoring_mode": "test"
+}))
+PYEOF
+)
+nt_id=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$nt_payload" "$BASE/api/admin/tasks" | json_get 'd["id"]') || fail "tao bai nhieu sample that bai"
+curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks" > "$WORK/nt_list.json" || fail "doc danh sach bai that bai"
+python3 - "$WORK/nt_list.json" "$nt_id" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+tid = int(sys.argv[2])
+t = next(x for x in d["tasks"] if x["id"] == tid)
+assert "1 <= N <= 100" in (t.get("constraints_text") or ""), t.get("constraints_text")
+s = t.get("samples") or []
+assert len(s) == 2, s
+assert s[0]["note"] == "Tong ba so" and s[1]["note"] == "Tong hai so", s
+assert s[0]["input"] == "3\n1 2 3", repr(s[0]["input"])
+# Dong bo 2 chieu: sample[0] -> sample_input/sample_output cho tab Tu sinh test.
+assert t.get("sample_input") == s[0]["input"], (t.get("sample_input"), s[0]["input"])
+assert t.get("sample_output") == s[0]["output"], (t.get("sample_output"), s[0]["output"])
+print("luu nhieu sample + note + constraints + dong bo sample[0] OK")
+PYEOF
+log "Y1: luu nhieu Sample + constraints_text + dong bo sample[0] OK (id=$nt_id)"
+
+# Y2. Bai cu chi co sample_input/sample_output -> API fallback 1 cum.
+lg_payload=$(python3 - <<'PYEOF'
+import json
+print(json.dumps({
+    "code": "LEGACY_SAMPLE",
+    "title": "Bai cu chi co 1 sample",
+    "sample_input": "5\n1 2 3 4 5",
+    "sample_output": "15",
+    "scoring_mode": "test"
+}))
+PYEOF
+)
+lg_id=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$lg_payload" "$BASE/api/admin/tasks" | json_get 'd["id"]') || fail "tao bai legacy that bai"
+curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks" > "$WORK/lg_list.json"
+python3 - "$WORK/lg_list.json" "$lg_id" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+t = next(x for x in d["tasks"] if x["id"] == int(sys.argv[2]))
+s = t.get("samples") or []
+assert len(s) == 1, s
+assert s[0]["input"] == "5\n1 2 3 4 5" and s[0]["output"] == "15", s
+assert s[0]["note"] == "", s
+assert (t.get("samples_json") or "") == "", t.get("samples_json")
+print("fallback bai cu OK")
+PYEOF
+log "Y2: bai cu sample_input/output -> fallback 1 cum sample OK"
+
+# Y3. Thi sinh xem danh sach: samples + subtask_weights (bai SUM da testgen subtask 30/30/40).
+curl -sf -b "$STUDENT_JAR" "$BASE/api/tasks" > "$WORK/stu_tasks.json" || fail "student GET /api/tasks that bai"
+python3 - "$WORK/stu_tasks.json" "$nt_id" "$task_id" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+tasks = d["tasks"]
+nt = next(x for x in tasks if x["id"] == int(sys.argv[2]))
+assert len(nt.get("samples") or []) == 2, nt.get("samples")
+assert nt["samples"][0]["note"] == "Tong ba so"
+st = next(x for x in tasks if x["id"] == int(sys.argv[3]))
+w = st.get("subtask_weights") or []
+assert st.get("scoring_mode") == "subtask", st.get("scoring_mode")
+ws = sorted(round(x["weight"], 1) for x in w)
+assert ws == [30.0, 30.0, 40.0], w
+print("student: samples 2 cum + subtask_weights", ws, "OK")
+PYEOF
+log "Y3: cong thi sinh nhan samples + subtask_weights tu dong OK"
+
+# Y4. KaTeX offline duoc nhung va phuc vu 200.
+for f in vendor/katex/katex.min.js vendor/katex/katex.min.css \
+         vendor/katex/contrib/auto-render.min.js vendor/katex/fonts/KaTeX_Main-Regular.woff2; do
+  code=$(curl -s -o "$WORK/katex_asset" -w '%{http_code}' "$BASE/$f")
+  [ "$code" = "200" ] || fail "KaTeX $f HTTP $code"
+  [ -s "$WORK/katex_asset" ] || fail "KaTeX $f rong"
+done
+curl -sf "$BASE/vendor/katex/katex.min.js" | grep -q "KaTeX" || fail "katex.min.js noi dung sai"
+magic=$(curl -sf "$BASE/vendor/katex/fonts/KaTeX_Main-Regular.woff2" | head -c 4)
+[ "$magic" = "wOF2" ] || fail "font woff2 sai magic ($magic)"
+curl -sf "$BASE/" | grep -q 'vendor/katex/katex.min.js' || fail "index.html chua nhung katex"
+curl -sf "$BASE/admin" | grep -q 'vendor/katex/katex.min.js' || fail "admin.html chua nhung katex"
+curl -sf "$BASE/app.js" | grep -q 'lcojRenderMath' || fail "app.js thieu lcojRenderMath"
+log "Y4: KaTeX css/js/auto-render/fonts phuc vu 200 + nhung vao HTML OK"
+
 log "TOAN BO E2E PASS"

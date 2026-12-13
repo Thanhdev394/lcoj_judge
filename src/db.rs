@@ -101,6 +101,8 @@ async fn ensure_columns(pool: &SqlitePool) -> anyhow::Result<()> {
         ("tasks", "scoring_mode", "ALTER TABLE tasks ADD COLUMN scoring_mode TEXT NOT NULL DEFAULT 'test'"),
         ("testcases", "subtask", "ALTER TABLE testcases ADD COLUMN subtask INTEGER NOT NULL DEFAULT 1"),
         ("testcases", "subtask_weight", "ALTER TABLE testcases ADD COLUMN subtask_weight REAL NOT NULL DEFAULT 0"),
+        ("tasks", "samples_json", "ALTER TABLE tasks ADD COLUMN samples_json TEXT NOT NULL DEFAULT ''"),
+        ("tasks", "constraints_text", "ALTER TABLE tasks ADD COLUMN constraints_text TEXT NOT NULL DEFAULT ''"),
     ];
     for (table, column, alter) in wanted {
         let pragma = format!("PRAGMA table_info({table})");
