@@ -217,3 +217,59 @@ pub fn router(state: Shared) -> Router {
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(state)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+
+    /// GET static qua static_handler: tra ve (status, content-type, body_len).
+    async fn get_asset(path: &str) -> (StatusCode, String, usize) {
+        let uri: Uri = path.parse().unwrap_or_else(|e| panic!("uri {path}: {e}"));
+        let resp = static_handler(uri).await;
+        let status = resp.status();
+        let ct = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let body = to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap_or_else(|e| panic!("body {path}: {e}"));
+        (status, ct, body.len())
+    }
+
+    #[tokio::test]
+    async fn katex_http_200_css_js_font() {
+        // CSS
+        let (s, ct, n) = get_asset("/vendor/katex/katex.min.css").await;
+        assert_eq!(s, StatusCode::OK, "GET katex.min.css phai 200");
+        assert_eq!(ct, "text/css; charset=utf-8", "Content-Type CSS");
+        assert!(n > 1000, "CSS rong: {n}");
+
+        // JS
+        let (s, ct, n) = get_asset("/vendor/katex/katex.min.js").await;
+        assert_eq!(s, StatusCode::OK, "GET katex.min.js phai 200");
+        assert_eq!(ct, "application/javascript; charset=utf-8", "Content-Type JS");
+        assert!(n > 1000, "JS rong: {n}");
+
+        // auto-render
+        let (s, ct, n) = get_asset("/vendor/katex/contrib/auto-render.min.js").await;
+        assert_eq!(s, StatusCode::OK, "GET auto-render.min.js phai 200");
+        assert_eq!(ct, "application/javascript; charset=utf-8", "Content-Type auto-render");
+        assert!(n > 100, "auto-render rong: {n}");
+
+        // Font woff2
+        let (s, ct, n) = get_asset("/vendor/katex/fonts/KaTeX_Main-Regular.woff2").await;
+        assert_eq!(s, StatusCode::OK, "GET font woff2 phai 200");
+        assert_eq!(ct, "font/woff2", "Content-Type woff2");
+        assert!(n > 1000, "font rong: {n}");
+    }
+
+    #[tokio::test]
+    async fn katex_unknown_path_404() {
+        let (s, _, _) = get_asset("/vendor/katex/no-such-file.woff2").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+}
