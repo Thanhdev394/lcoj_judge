@@ -9,34 +9,43 @@
 <body>
 <div class="rank-layout">
   <aside class="rank-side">
-    <img class="logo" id="logo" src="/logo.svg" alt="logo">
-    <h2 id="cname">LCOJ-Judge</h2>
-    <div class="countdown" id="countdown">--:--:--</div>
-    <div class="phase" id="phase"></div>
-    <div id="freezeBanner" class="freeze-banner hidden"></div>
-    <div id="judgeBar" class="hidden">
-      <button id="judgeToggle" class="freeze-btn">Bật chế độ Giám khảo (xem thật)</button>
-      <button id="freezeNow" class="freeze-btn">Đóng băng ngay</button>
-      <button id="unfreezeBtn" class="freeze-btn">Giải băng bảng điểm (Unfreeze)</button>
+    <!-- Khoi 1: nut quay ve cong thi sinh. -->
+    <button type="button" class="back-btn" id="backHome">Quay về cổng thí sinh</button>
+
+    <!-- Khoi 2: thong tin ky thi, bo loc & khoa chi tieu K. -->
+    <div class="info-card">
+      <img class="logo" id="logo" src="/logo.svg" alt="logo">
+      <h2 id="cname">LCOJ-Judge</h2>
+      <div class="countdown" id="countdown">--:--:--</div>
+      <div class="phase" id="phase"></div>
+      <div id="freezeBanner" class="freeze-banner hidden"></div>
+      <div id="judgeBar" class="hidden">
+        <button id="judgeToggle" class="freeze-btn">Bật chế độ Giám khảo (xem thật)</button>
+        <button id="freezeNow" class="freeze-btn">Đóng băng ngay</button>
+        <button id="unfreezeBtn" class="freeze-btn">Giải băng bảng điểm (Unfreeze)</button>
+      </div>
+
+      <label for="search">Tìm SBD / họ tên / lớp / tên trường</label>
+      <input id="search" placeholder="Nhập để lọc...">
+      <label for="kInput">Chỉ tiêu trúng tuyển (K) <span id="kHint" class="k-hint hidden">(Chỉ giáo viên điều chỉnh)</span></label>
+      <input id="kInput" type="number" min="0" step="1" value="0">
+      <div class="phase" id="stats"></div>
     </div>
 
-    <label for="search">Tìm SBD / họ tên / lớp / tên trường</label>
-    <input id="search" placeholder="Nhập để lọc...">
-    <label for="kInput">Chỉ tiêu trúng tuyển (K)</label>
-    <input id="kInput" type="number" min="0" step="1" value="0">
-    <div class="phase" id="stats"></div>
-
-    <div class="legend">
-      <div><i style="background:#7c3aed"></i> Đang chấm (Testing x/y)</div>
-      <div><i style="background:#15803d"></i> Giải đầu tiên (1st)</div>
-      <div><i style="background:#4ade80"></i> Đạt điểm tối đa (AC)</div>
-      <div><i style="background:#fbbf24"></i> Có điểm thành phần</div>
-      <div><i style="background:#fecaca"></i> Sai / lỗi</div>
-      <div><i style="background:#eaf7ee;border:2px solid #0f6b35"></i> Vùng Top K trúng tuyển</div>
-      <div><i style="background:#fef9c3;border:2px solid #eab308"></i> Vị trí của bạn</div>
-      <div><i style="background:#dbeafe;border:2px solid #3b82f6"></i> Đang đóng băng (Freeze)</div>
-    </div>
-    <p style="margin-top:14px"><a href="/" style="color:#cdd7ee">Về cổng thí sinh</a></p>
+    <!-- Khoi 3: bang chu thich Màu ô chuan VNOJ. -->
+    <table class="legend-table">
+      <thead><tr><th>Màu ô</th></tr></thead>
+      <tbody>
+        <tr class="lg-testing"><td>Đang chấm (Testing x/y)</td></tr>
+        <tr class="lg-first"><td>Giải đầu tiên (1st)</td></tr>
+        <tr class="lg-ac"><td>Đạt điểm tối đa (AC)</td></tr>
+        <tr class="lg-partial"><td>Có điểm thành phần</td></tr>
+        <tr class="lg-wrong"><td>Sai / lỗi</td></tr>
+        <tr class="lg-topk"><td>Vùng Top K trúng tuyển</td></tr>
+        <tr class="lg-me"><td>Vị trí của bạn</td></tr>
+        <tr class="lg-freeze"><td>Đang đóng băng (Freeze)</td></tr>
+      </tbody>
+    </table>
   </aside>
   <main>
     <div id="tieBanner" class="banner hidden"></div>
@@ -239,12 +248,21 @@ function connect() {
 }
 
 document.getElementById('search').oninput = render;
-// Nut Giam khao chi hien voi admin dang nhap.
+// Nut quay ve cong thi sinh.
+document.getElementById('backHome').onclick = () => { location.href = '/'; };
+// Admin: hien 3 nut dong bang/giam khao + mo khoa K; phai admin moi chinh sua K.
 (async () => {
+  let isAdmin = false;
   try {
     const me = await api('/api/me');
-    if (me && me.role === 'admin') document.getElementById('judgeBar').classList.remove('hidden');
-  } catch (e) { /* khong dang nhap - an nut */ }
+    isAdmin = !!(me && me.role === 'admin');
+  } catch (e) { /* khong dang nhap - khong phai admin */ }
+  if (isAdmin) {
+    document.getElementById('judgeBar').classList.remove('hidden');
+  } else {
+    document.getElementById('kInput').disabled = true;
+    document.getElementById('kHint').classList.remove('hidden');
+  }
 })();
 document.getElementById('judgeToggle').onclick = () => {
   const p = new URLSearchParams(location.search);

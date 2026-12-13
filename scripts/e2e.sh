@@ -1067,4 +1067,38 @@ curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/users/$qa_s_id" >/dev/null \
   || fail "xoa thi sinh QAS that bai"
 log "don vi (truong) OK: seed 2 truong, CRUD, gan khi tao thi sinh, hien tren bang diem"
 
+# 25. Sidebar /ranking 3 khoi + phan quyen khoa chi tieu K (admin mo, thi sinh khoa).
+html=$(curl -sf "$BASE/ranking") || fail "mo /ranking that bai"
+echo "$html" | grep -q 'id="backHome"' || fail "thieu nut Quay ve cong thi sinh"
+echo "$html" | grep -q 'class="legend-table"' || fail "thieu bang Màu ô"
+echo "$html" | grep -q 'id="kHint"' || fail "thieu nhan (Chỉ giáo viên điều chỉnh)"
+echo "$html" | grep -q 'class="info-card"' || fail "thieu khoi thong tin ky thi"
+if echo "$html" | grep -q 'Về cổng thí sinh</a>'; then
+  fail "van con lien ket chu cu o day sidebar"
+fi
+me=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/me") || fail "admin /api/me that bai"
+echo "$me" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("role")=="admin", d' \
+  || fail "tai khoan admin khong doc duoc role"
+gen=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"prefix": "QAK", "n": 1, "start": 1, "width": 4}' \
+  "$BASE/api/admin/users/generate") || fail "tao thi sinh kiem thu K that bai"
+qak_user=$(echo "$gen" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["accounts"][0]["username"])')
+qak_pass=$(echo "$gen" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["accounts"][0]["password"])')
+qak_id=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(u["id"] for u in d["users"] if u["username"] == sys.argv[1]))
+' "$qak_user")
+rm -f "$WORK/qak.jar"
+curl -sf -c "$WORK/qak.jar" -H 'Content-Type: application/json' \
+  -d "{\"username\": \"$qak_user\", \"password\": \"$qak_pass\"}" "$BASE/api/login" >/dev/null \
+  || fail "dang nhap thi sinh kiem thu K that bai"
+kme=$(curl -sf -b "$WORK/qak.jar" "$BASE/api/me") || fail "thi sinh /api/me that bai"
+echo "$kme" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("role")=="student", d' \
+  || fail "tai khoan thi sinh khong co role student"
+curl -sf -b "$WORK/qak.jar" "$BASE/api/ranking" >/dev/null || fail "thi sinh xem /api/ranking that bai"
+curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/users/$qak_id" >/dev/null \
+  || fail "xoa thi sinh kiem thu K that bai"
+log "sidebar /ranking 3 khoi OK: nut quay ve, thong tin ky thi, bang Màu ô; K admin mo / thi sinh khoa"
+
 log "TOAN BO E2E PASS"
