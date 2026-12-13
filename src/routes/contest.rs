@@ -287,8 +287,10 @@ pub async fn submission_detail(
     let compile_log: Option<String> = extra.try_get("compile_log")?;
     let source: String = extra.try_get("source_code")?;
     let mut results = sqlx::query_as::<_, SubmissionResult>(
-        "SELECT idx, group_name, verdict, time_ms, memory_kb, score, message FROM submission_results \
-         WHERE submission_id=? ORDER BY idx",
+        "SELECT sr.idx, sr.group_name, sr.verdict, sr.time_ms, sr.memory_kb, sr.score, sr.message, \
+                COALESCE(tc.subtask, 1) AS subtask, COALESCE(tc.subtask_weight, 0) AS subtask_weight \
+         FROM submission_results sr LEFT JOIN testcases tc ON tc.id = sr.testcase_id \
+         WHERE sr.submission_id=? ORDER BY sr.idx",
     )
     .bind(id)
     .fetch_all(&state.pool)
@@ -301,10 +303,19 @@ pub async fn submission_detail(
             }
         }
     }
+    // Thong tin che do cham de FE hien bang tong hop Subtask.
+    let (scoring_mode, max_score): (String, f64) = sqlx::query_as(
+        "SELECT t.scoring_mode, t.max_score FROM tasks t JOIN submissions s ON s.task_id=t.id WHERE s.id=?",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
     Ok(Json(json!({
         "submission": sub,
         "compile_log": compile_log,
         "source": source,
-        "results": results
+        "results": results,
+        "scoring_mode": scoring_mode,
+        "max_score": max_score
     })))
 }

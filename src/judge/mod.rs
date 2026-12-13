@@ -8,6 +8,8 @@ pub mod testgen;
 pub use compiler::*;
 pub use runner::*;
 
+use std::collections::HashMap;
+
 use sqlx::Row;
 use tokio::sync::mpsc;
 
@@ -181,8 +183,8 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         .bind(task_id)
         .fetch_one(pool)
         .await?;
-    let tests: Vec<(i64, i64, String, i64)> = sqlx::query_as(
-        "SELECT id, idx, group_name, weight FROM testcases WHERE task_id=? ORDER BY idx",
+    let tests: Vec<(i64, i64, String, i64, i64, f64)> = sqlx::query_as(
+        "SELECT id, idx, group_name, weight, subtask, subtask_weight FROM testcases WHERE task_id=? ORDER BY idx",
     )
     .bind(task_id)
     .fetch_all(pool)
@@ -247,13 +249,34 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         None
     };
 
+    // Che do subtask: diem gom theo nhom - tat ca test trong subtask deu AC moi nhan diem.
+    let subtask_mode = task.scoring_mode == "subtask";
+    let mut sub_order: Vec<i64> = Vec::new();
+    let mut sub_weight: HashMap<i64, f64> = HashMap::new();
+    let mut sub_ok: HashMap<i64, bool> = HashMap::new();
+    let mut sub_test_ids: HashMap<i64, Vec<i64>> = HashMap::new();
+    for (tid, _, _, _, st, sw) in tests.iter() {
+        if !sub_weight.contains_key(st) {
+            sub_order.push(*st);
+            sub_weight.insert(*st, *sw);
+            sub_ok.insert(*st, true);
+        }
+        sub_test_ids.entry(*st).or_default().push(*tid);
+    }
+    let mut subtask_scored = 0f64;
+    // Vị trí cuối (0-based) của từng subtask trong danh sách test để chốt điểm khi chạy qua.
+    let mut sub_last_pos: HashMap<i64, usize> = HashMap::new();
+    for (n, (_, _, _, _, st, _)) in tests.iter().enumerate() {
+        sub_last_pos.insert(*st, n);
+    }
+
     let total_weight: i64 = tests.iter().map(|t| t.3.max(0)).sum::<i64>().max(1);
     let mut passed_weight = 0f64;
     let mut verdicts: Vec<String> = Vec::new();
     let mut max_time = 0i64;
     let mut max_mem = 0i64;
 
-    for (n, (tid, idx, group, weight)) in tests.iter().enumerate() {
+    for (n, (tid, idx, group, weight, st, sw)) in tests.iter().enumerate() {
         let data = sqlx::query("SELECT input_data, output_data FROM testcases WHERE id=?")
             .bind(tid)
             .fetch_one(pool)
@@ -304,13 +327,16 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         max_time = max_time.max(time_ms);
         max_mem = max_mem.max(mem_kb);
         let weight_f = (*weight).max(0) as f64;
-        let test_score = if verdict == "AC" {
+        let test_score = if !subtask_mode && verdict == "AC" {
             passed_weight += weight_f * points.clamp(0.0, 1.0);
             task.max_score * weight_f * points.clamp(0.0, 1.0) / total_weight as f64
         } else {
             0.0
         };
         verdicts.push(verdict.clone());
+        if subtask_mode {
+            sub_ok.entry(*st).and_modify(|ok| *ok = *ok && verdict == "AC");
+        }
 
         sqlx::query(
             "INSERT INTO submission_results (submission_id, testcase_id, idx, group_name, verdict, time_ms, memory_kb, score, message) \
@@ -328,8 +354,37 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         .execute(pool)
         .await?;
 
+        // Chot diem subtask khi chay qua test cuoi cua nhom.
+        let mut running_score;
+        if subtask_mode {
+            if sub_last_pos.get(st) == Some(&n) {
+                let achieved = sub_ok.get(st).copied().unwrap_or(false);
+                let w = sub_weight.get(st).copied().unwrap_or(0.0);
+                let subtask_pts = if achieved { task.max_score * w / 100.0 } else { 0.0 };
+                if achieved {
+                    subtask_scored += subtask_pts;
+                }
+                // Ghi diem tung test trong subtask: deu / so test neu dat, 0 neu khong.
+                let ids = sub_test_ids.get(st).cloned().unwrap_or_default();
+                let n_tests = ids.len().max(1) as f64;
+                let per_test = if achieved { subtask_pts / n_tests } else { 0.0 };
+                for tc_id in &ids {
+                    sqlx::query(
+                        "UPDATE submission_results SET score=? WHERE submission_id=? AND testcase_id=?",
+                    )
+                    .bind(round2(per_test))
+                    .bind(id)
+                    .bind(tc_id)
+                    .execute(pool)
+                    .await?;
+                }
+            }
+            running_score = subtask_scored;
+        } else {
+            running_score = round2(task.max_score * passed_weight / total_weight as f64);
+        }
         let done = n as i64 + 1;
-        let running_score = round2(task.max_score * passed_weight / total_weight as f64);
+        running_score = round2(running_score);
         sqlx::query("UPDATE submissions SET progress_done=?, score=? WHERE id=?")
             .bind(done)
             .bind(running_score)
@@ -339,7 +394,11 @@ async fn judge_submission(state: &Shared, id: i64) -> anyhow::Result<()> {
         broadcast(state, id, user_id, task_id, "RUNNING", running_score, done, total).await;
     }
 
-    let score = round2(task.max_score * passed_weight / total_weight as f64);
+    let score = if subtask_mode {
+        round2(subtask_scored)
+    } else {
+        round2(task.max_score * passed_weight / total_weight as f64)
+    };
     let status = if score >= task.max_score - 1e-9 && verdicts.iter().all(|v| v == "AC") {
         "AC".to_string()
     } else if score > 0.0 {

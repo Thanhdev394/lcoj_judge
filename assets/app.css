@@ -86,15 +86,72 @@ iframe.pdf { width: 100%; height: 520px; border: 1px solid var(--line); border-r
 
 /* Bang diem */
 .rank-layout { display: grid; grid-template-columns: 270px 1fr; gap: 14px; padding: 14px; align-items: start; }
-.rank-side { background: var(--navy); color: #fff; border-radius: 8px; padding: 16px; position: sticky; top: 10px; }
+/* Cot trai: 3 khoi doc lap xep dan (nut quay ve, thong tin ky thi, bang Màu ô). */
+.rank-side {
+  position: sticky;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.back-btn {
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-radius: 8px;
+  background: #1e3a8a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.back-btn:hover { background: #2b4fb8; }
+.info-card {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+}
 .rank-side img.logo { width: 110px; height: 110px; object-fit: contain; background: #fff; border-radius: 50%; display: block; margin: 0 auto 10px auto; padding: 6px; }
 .rank-side h2 { text-align: center; font-size: 17px; }
 .rank-side .countdown { text-align: center; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 10px 0 2px 0; }
 .rank-side .phase { text-align: center; color: #aebbd9; margin-bottom: 12px; }
 .rank-side input { width: 100%; margin-bottom: 8px; }
 .rank-side label { font-size: 12px; color: #aebbd9; display: block; margin-bottom: 3px; }
-.legend div { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; color: #dbe4f7; }
-.legend i { display: inline-block; width: 16px; height: 16px; border-radius: 3px; }
+/* Chi tieu K bi khoa voi thi sinh/khach xem. */
+#kInput:disabled { opacity: .55; cursor: not-allowed; background: #cbd5e1; }
+.k-hint { color: #fbbf24; font-weight: 600; font-size: 11px; }
+/* Bang chú thich Màu ô (thiet ke theo VNOJ). */
+.legend-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.legend-table thead th {
+  background: #1f2937;
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  padding: 8px 10px;
+}
+.legend-table tbody td {
+  text-align: center;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-top: 1px solid rgba(0, 0, 0, .12);
+}
+.legend-table tr.lg-testing { background: #7c3aed; color: #ffffff; }
+.legend-table tr.lg-first { background: #15803d; color: #ffffff; }
+.legend-table tr.lg-ac { background: #4ade80; color: #0f172a; }
+.legend-table tr.lg-partial { background: #facc15; color: #0f172a; }
+.legend-table tr.lg-wrong { background: #fca5a5; color: #0f172a; }
+.legend-table tr.lg-topk { background: #dcfce7; color: #0f172a; }
+.legend-table tr.lg-me { background: #fef9c3; color: #0f172a; }
+.legend-table tr.lg-freeze { background: #bae6fd; color: #0f172a; }
 table.board { background: #fff; }
 table.board th, table.board td { text-align: center; padding: 6px 8px; }
 table.board td.name { text-align: left; white-space: nowrap; }
@@ -554,3 +611,37 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 .u-modal-box .muted { color: #6b7280; font-size: 12px; }
 .u-actions { white-space: nowrap; }
 .u-actions button { padding: 3px 8px; font-size: 12px; }
+
+/* ---------------------------------------------------------------------------
+   Sinh test chia Subtask (VOI/HSG) - bang cau hinh dong trong admin
+--------------------------------------------------------------------------- */
+.st-wrap { overflow-x: auto; margin-top: 8px; }
+.st-table { border-collapse: collapse; width: 100%; background: #fff; }
+.st-table th, .st-table td { border: 1px solid #d7dce5; padding: 6px 8px; text-align: center; }
+.st-table thead th { background: #1f2937; color: #fff; font-size: 12px; font-weight: 700; }
+.st-table tbody tr:nth-child(even) { background: #f6f8fb; }
+.st-table input { width: 100%; min-width: 76px; box-sizing: border-box; }
+.st-table select { max-width: 220px; }
+.st-table td.st-id { font-weight: 700; white-space: nowrap; background: #eef2ff; color: #3730a3; }
+.st-summary { margin-top: 8px; font-weight: 600; font-size: 13px; color: #0f172a; }
+.st-summary.st-bad { color: #b91c1c; }
+.st-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #5b21b6;
+  font-size: 11px;
+  font-weight: 700;
+}
+/* Bang tong hop diem tung trong hop xem chi tiet bai nop. */
+.st-summary-table { margin: 8px 0 12px 0; border: 1px solid #cbd5e1; }
+.st-summary-table th { background: #1f2937; color: #fff; text-align: center; padding: 6px 10px; }
+.st-summary-table td { padding: 6px 10px; border-top: 1px solid rgba(0, 0, 0, .12); }
+/* Bang vi du huong dan sinh test. */
+.guide-table { border-collapse: collapse; width: 100%; margin-top: 6px; background: #fff; }
+.guide-table th, .guide-table td { border: 1px solid #d7dce5; padding: 5px 8px; text-align: center; font-size: 13px; }
+.guide-table thead th { background: #1f2937; color: #fff; }
+/* Hang bai nop trong tab Bai nop - bam de xem chi tiet. */
+#subTable tr.clickable { cursor: pointer; }
+#subTable tr.clickable:hover { background: #eef2ff; }

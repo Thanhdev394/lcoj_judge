@@ -1067,4 +1067,170 @@ curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/users/$qa_s_id" >/dev/null \
   || fail "xoa thi sinh QAS that bai"
 log "don vi (truong) OK: seed 2 truong, CRUD, gan khi tao thi sinh, hien tren bang diem"
 
+# 25. Sidebar /ranking 3 khoi + phan quyen khoa chi tieu K (admin mo, thi sinh khoa).
+html=$(curl -sf "$BASE/ranking") || fail "mo /ranking that bai"
+echo "$html" | grep -q 'id="backHome"' || fail "thieu nut Quay ve cong thi sinh"
+echo "$html" | grep -q 'class="legend-table"' || fail "thieu bang Màu ô"
+echo "$html" | grep -q 'id="kHint"' || fail "thieu nhan (Chỉ giáo viên điều chỉnh)"
+echo "$html" | grep -q 'class="info-card"' || fail "thieu khoi thong tin ky thi"
+if echo "$html" | grep -q 'Về cổng thí sinh</a>'; then
+  fail "van con lien ket chu cu o day sidebar"
+fi
+me=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/me") || fail "admin /api/me that bai"
+echo "$me" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("role")=="admin", d' \
+  || fail "tai khoan admin khong doc duoc role"
+gen=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"prefix": "QAK", "n": 1, "start": 1, "width": 4}' \
+  "$BASE/api/admin/users/generate") || fail "tao thi sinh kiem thu K that bai"
+qak_user=$(echo "$gen" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["accounts"][0]["username"])')
+qak_pass=$(echo "$gen" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["accounts"][0]["password"])')
+qak_id=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(u["id"] for u in d["users"] if u["username"] == sys.argv[1]))
+' "$qak_user")
+rm -f "$WORK/qak.jar"
+curl -sf -c "$WORK/qak.jar" -H 'Content-Type: application/json' \
+  -d "{\"username\": \"$qak_user\", \"password\": \"$qak_pass\"}" "$BASE/api/login" >/dev/null \
+  || fail "dang nhap thi sinh kiem thu K that bai"
+kme=$(curl -sf -b "$WORK/qak.jar" "$BASE/api/me") || fail "thi sinh /api/me that bai"
+echo "$kme" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("role")=="student", d' \
+  || fail "tai khoan thi sinh khong co role student"
+curl -sf -b "$WORK/qak.jar" "$BASE/api/ranking" >/dev/null || fail "thi sinh xem /api/ranking that bai"
+curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/users/$qak_id" >/dev/null \
+  || fail "xoa thi sinh kiem thu K that bai"
+log "sidebar /ranking 3 khoi OK: nut quay ve, thong tin ky thi, bang Màu ô; K admin mo / thi sinh khoa"
+
+# 26. Subtask (IOI/VOI): sinh 3 subtask 30-30-40, gioi han N/max_val tung subtask,
+#     cham diem gom nhom (qua 100% test moi nhan diem) va hien tong hop trong chi tiet.
+st_payload=$(python3 - "$ROOT" <<'PYEOF'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+print(json.dumps({
+    "code_chuan": (root / "testdata/code_chuan.cpp").read_text(encoding="utf-8"),
+    "language": "cpp",
+    "sample_inp": (root / "testdata/sample.inp").read_text(encoding="utf-8"),
+    "sample_out": (root / "testdata/sample.out").read_text(encoding="utf-8"),
+    "max_n": 1000, "max_val": 1000000000, "min_val": None, "num_tests": 10,
+    "structure_hint": "auto",
+    "subtasks": [
+        {"num_tests": 6, "weight": 30, "max_n": 100, "min_val": None, "max_val": 100, "special": "general"},
+        {"num_tests": 6, "weight": 30, "max_n": 5000, "min_val": None, "max_val": 100000, "special": "general"},
+        {"num_tests": 8, "weight": 40, "max_n": 100000, "min_val": None, "max_val": 1000000000, "special": "general"},
+    ],
+}))
+PYEOF
+)
+st=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d "$st_payload" "$BASE/api/admin/tasks/$task_id/testgen") || fail "testgen subtask that bai"
+st_mode=$(echo "$st" | json_get 'd["scoring_mode"]')
+[ "$st_mode" = "subtask" ] || fail "scoring_mode khong chuyen sang subtask ($st_mode)"
+st_n=$(echo "$st" | json_get 'len(d["tests"])')
+[ "$st_n" -eq 20 ] || fail "subtask 6+6+8 phai sinh 20 test (thuc te $st_n)"
+
+# Danh sach test co subtask + ty trong; so test va ty trong tung nhom dung mau.
+tcs=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/tasks/$task_id/testcases") || fail "lay testcases that bai"
+echo "$tcs" | python3 -c '
+import json, sys, collections
+rows = json.load(sys.stdin)
+cnt = collections.Counter(r["subtask"] for r in rows)
+assert cnt[1] == 6 and cnt[2] == 6 and cnt[3] == 8, dict(cnt)
+for st, w in ((1, 30.0), (2, 30.0), (3, 40.0)):
+    ws = {r["subtask_weight"] for r in rows if r["subtask"] == st}
+    assert ws == {w}, (st, ws)
+' || fail "so test / ty trong tung subtask sai"
+
+# Moi test: N <= max_n va moi gia tri <= max_val cua subtask tuong ung.
+export E2E_BASE="$BASE" E2E_ADMIN_JAR="$ADMIN_JAR"
+python3 -c '
+import json, sys, subprocess, os, collections
+rows = json.load(sys.stdin)
+base = os.environ["E2E_BASE"]
+jar = os.environ["E2E_ADMIN_JAR"]
+lim = {1: (100, 100), 2: (5000, 100000), 3: (100000, 1000000000)}
+by_id = {r["id"]: r for r in rows}
+# doc input tung test
+for r in rows:
+    max_n, max_val = lim[r["subtask"]]
+    url = base + "/api/admin/testcases/%d/data?kind=input" % r["id"]
+    out = subprocess.check_output(["curl", "-sf", "-b", jar, url])
+    toks = out.split()
+    assert toks, r
+    n = int(toks[0])
+    assert n <= max_n, ("N vuot max_n", r["subtask"], n, max_n)
+    vals = [int(x) for x in toks[1:]]
+    if vals:
+        assert max(vals) <= max_val, ("value vuot max_val", r["subtask"], max(vals), max_val)
+' <<<"$tcs" || fail "test vi pham gioi han N / max_val cua subtask"
+log "testgen subtask OK: 20 test (6/6/8), ty trong 30/30/40, gioi han N va max_val dung"
+
+# Bai chi chay duoc N <= 100: qua Subtask 1, TLE o Subtask 2 & 3 -> 30% diem.
+slow_src="$WORK/st_slow.cpp"
+cat > "$slow_src" <<'CPPEOF'
+#include <cstdio>
+int main() {
+    freopen("SUM.INP", "r", stdin); freopen("SUM.OUT", "w", stdout);
+    long long n; if (scanf("%lld", &n) != 1) return 0;
+    long long s = 0, x;
+    for (long long i = 0; i < n; i++) { if (scanf("%lld", &x) != 1) return 0; s += x; }
+    if (n > 100) { for (;;) { } }
+    printf("%lld\n", s);
+    return 0;
+}
+CPPEOF
+sub1=$(curl -sf -b "$STUDENT_JAR" -H 'Content-Type: application/json' \
+  -d "$(python3 -c 'import json,pathlib,sys; print(json.dumps({"task_id": int(sys.argv[1]), "language": "cpp", "code": pathlib.Path(sys.argv[2]).read_text()}))' "$task_id" "$slow_src")" \
+  "$BASE/api/submit") || fail "nop bai N<=100 that bai"
+sub1_id=$(echo "$sub1" | json_get 'd["id"]')
+for i in $(seq 1 180); do
+  stv=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/submissions?task_id=$task_id" | \
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(s["status"] for s in d if s["id"]==int(sys.argv[1])))' "$sub1_id")
+  case "$stv" in PENDING | RUNNING) sleep 1 ;; *) break ;; esac
+done
+case "$stv" in AC | PARTIAL) ;; *) fail "bai N<=100 khong cham duoc (status=$stv)" ;; esac
+sc1=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/submissions?task_id=$task_id" | \
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(s["score"] for s in d if s["id"]==int(sys.argv[1])))' "$sub1_id")
+python3 -c 'import sys; s=float(sys.argv[1]); assert abs(s - 30.0) < 0.01, s' "$sc1" \
+  || fail "bai chi chay N<=100 phai nhan dung 30% (thuc te $sc1)"
+log "subtask scoring OK: bai N<=100 nhan 30.0 diem (qua ST1, TLE ST2+ST3)"
+
+# Bai sai test sample trong Subtask 1 -> diem Subtask 1 = 0.
+wrong_src="$WORK/st_wrong.cpp"
+cat > "$wrong_src" <<'CPPEOF'
+#include <cstdio>
+int main() {
+    freopen("SUM.INP", "r", stdin); freopen("SUM.OUT", "w", stdout);
+    long long n; if (scanf("%lld", &n) != 1) return 0;
+    long long s = 0, x;
+    for (long long i = 0; i < n; i++) { if (scanf("%lld", &x) != 1) return 0; s += x; }
+    if (n == 3) { printf("0\n"); return 0; }
+    printf("%lld\n", s);
+    return 0;
+}
+CPPEOF
+sub2=$(curl -sf -b "$STUDENT_JAR" -H 'Content-Type: application/json' \
+  -d "$(python3 -c 'import json,pathlib,sys; print(json.dumps({"task_id": int(sys.argv[1]), "language": "cpp", "code": pathlib.Path(sys.argv[2]).read_text()}))' "$task_id" "$wrong_src")" \
+  "$BASE/api/submit") || fail "nop bai sai sample that bai"
+sub2_id=$(echo "$sub2" | json_get 'd["id"]')
+for i in $(seq 1 180); do
+  stv2=$(curl -sf -b "$STUDENT_JAR" "$BASE/api/submissions?task_id=$task_id" | \
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(s["status"] for s in d if s["id"]==int(sys.argv[1])))' "$sub2_id")
+  case "$stv2" in PENDING | RUNNING) sleep 1 ;; *) break ;; esac
+done
+curl -sf -b "$ADMIN_JAR" "$BASE/api/submissions/$sub2_id" > "$WORK/st_detail.json" \
+  || fail "xem chi tiet bai subtask that bai"
+python3 - "$WORK/st_detail.json" <<'PYEOF'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert d.get("scoring_mode") == "subtask", d.get("scoring_mode")
+st1 = [r for r in d["results"] if r.get("subtask") == 1]
+assert len(st1) == 6, len(st1)
+ac = sum(1 for r in st1 if r["verdict"] == "AC")
+assert ac < len(st1), "bai sai sample phai khong pass du Subtask 1"
+# Diem Subtask 1 = 0: khong du 100% test AC -> moi test trong nhom nhan 0.
+assert all(r["score"] == 0 for r in st1), [r["score"] for r in st1]
+PYEOF
+case "$stv2" in AC | PARTIAL) ;; *) fail "bai sai sample khong cham duoc (status=$stv2)" ;; esac
+log "subtask scoring OK: bai that 1 test Subtask 1 nhan 0 diem nhom do"
+
 log "TOAN BO E2E PASS"
