@@ -264,11 +264,36 @@ async function loadSubs() {
   tb.querySelectorAll('tr.clickable').forEach(tr => tr.onclick = () => showDetail(+tr.dataset.id));
 }
 
+// Bang tong hop diem tung Subtask (che do chom nhom IOI/VOI) - hien phia tren chi tiet tung test.
+function subtaskSummaryHtml(d) {
+  if (d.scoring_mode !== 'subtask' || !d.results || !d.results.length) return '';
+  const groups = new Map();
+  for (const r of d.results) {
+    let g = groups.get(r.subtask);
+    if (!g) { g = { subtask: r.subtask, weight: r.subtask_weight, total: 0, ac: 0, firstFail: null }; groups.set(r.subtask, g); }
+    g.total++;
+    if (r.verdict === 'AC') g.ac++;
+    else if (g.firstFail == null) g.firstFail = r.idx;
+  }
+  const keys = Array.from(groups.keys()).sort((a, b) => a - b);
+  let html = '<table class="compact st-summary-table"><thead><tr><th>Subtask</th><th>Kết quả</th></tr></thead><tbody>';
+  for (const k of keys) {
+    const g = groups.get(k);
+    const full = d.max_score * g.weight / 100.0;
+    const line = (g.ac === g.total)
+      ? 'Đạt ' + full.toFixed(2) + '/' + full.toFixed(2) + ' điểm (' + g.ac + '/' + g.total + ' test)'
+      : '0.00/' + full.toFixed(2) + ' điểm - Dừng/Sai tại Test #' + g.firstFail;
+    html += '<tr><td><b>Subtask ' + g.subtask + ' (' + g.weight + '%)</b></td><td>' + line + '</td></tr>';
+  }
+  return html + '</tbody></table>';
+}
+
 async function showDetail(id) {
   const d = await api('/api/submissions/' + id);
   const s = d.submission;
   let html = '<h3>Bài nộp #' + s.id + ' ' + badge(s.status) + ' - ' + s.score.toFixed(2) + ' điểm</h3>';
   if (d.compile_log) html += '<p><b>Thông báo biên dịch / hệ thống</b></p><pre class="log">' + esc(d.compile_log) + '</pre>';
+  html += subtaskSummaryHtml(d);
   if (d.results.length) {
     html += '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Kết quả</th><th>Thời gian</th><th>Bộ nhớ</th><th>Điểm</th><th>Ghi chú</th></tr></thead><tbody>' +
       d.results.map(r => '<tr><td>' + r.idx + '</td><td>' + esc(r.group_name) + '</td><td>' + badge(r.verdict) + '</td><td>' + r.time_ms +

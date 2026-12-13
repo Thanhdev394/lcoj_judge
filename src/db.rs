@@ -11,6 +11,7 @@ use crate::routes::auth;
 
 const MIGRATION_001: &str = include_str!("../migrations/001_init_sqlite.sql");
 const MIGRATION_SCHOOLS: &str = include_str!("../migrations/003_schools.sql");
+const MIGRATION_SUBTASK: &str = include_str!("../migrations/004_subtask.sql");
 
 fn split_statements(sql: &str) -> Vec<String> {
     let cleaned: String = sql
@@ -66,6 +67,13 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<SqlitePool> {
             .await
             .with_context(|| format!("migration schools loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
     }
+    // Cot Subtask (idempotent) - them truoc ensure_columns.
+    for stmt in split_statements(MIGRATION_SUBTASK) {
+        sqlx::query(&stmt)
+            .execute(&pool)
+            .await
+            .with_context(|| format!("migration subtask loi o lenh: {}", stmt.lines().next().unwrap_or("")))?;
+    }
     ensure_columns(&pool).await?;
 
     println!("[db] su dung SQLite nhung: {url}");
@@ -90,6 +98,9 @@ async fn ensure_columns(pool: &SqlitePool) -> anyhow::Result<()> {
         ("tasks", "sample_input", "ALTER TABLE tasks ADD COLUMN sample_input TEXT"),
         ("tasks", "sample_output", "ALTER TABLE tasks ADD COLUMN sample_output TEXT"),
         ("users", "school_id", "ALTER TABLE users ADD COLUMN school_id INTEGER REFERENCES schools(id) ON DELETE SET NULL"),
+        ("tasks", "scoring_mode", "ALTER TABLE tasks ADD COLUMN scoring_mode TEXT NOT NULL DEFAULT 'test'"),
+        ("testcases", "subtask", "ALTER TABLE testcases ADD COLUMN subtask INTEGER NOT NULL DEFAULT 1"),
+        ("testcases", "subtask_weight", "ALTER TABLE testcases ADD COLUMN subtask_weight REAL NOT NULL DEFAULT 0"),
     ];
     for (table, column, alter) in wanted {
         let pragma = format!("PRAGMA table_info({table})");

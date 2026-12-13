@@ -611,3 +611,37 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 .u-modal-box .muted { color: #6b7280; font-size: 12px; }
 .u-actions { white-space: nowrap; }
 .u-actions button { padding: 3px 8px; font-size: 12px; }
+
+/* ---------------------------------------------------------------------------
+   Sinh test chia Subtask (VOI/HSG) - bang cau hinh dong trong admin
+--------------------------------------------------------------------------- */
+.st-wrap { overflow-x: auto; margin-top: 8px; }
+.st-table { border-collapse: collapse; width: 100%; background: #fff; }
+.st-table th, .st-table td { border: 1px solid #d7dce5; padding: 6px 8px; text-align: center; }
+.st-table thead th { background: #1f2937; color: #fff; font-size: 12px; font-weight: 700; }
+.st-table tbody tr:nth-child(even) { background: #f6f8fb; }
+.st-table input { width: 100%; min-width: 76px; box-sizing: border-box; }
+.st-table select { max-width: 220px; }
+.st-table td.st-id { font-weight: 700; white-space: nowrap; background: #eef2ff; color: #3730a3; }
+.st-summary { margin-top: 8px; font-weight: 600; font-size: 13px; color: #0f172a; }
+.st-summary.st-bad { color: #b91c1c; }
+.st-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #5b21b6;
+  font-size: 11px;
+  font-weight: 700;
+}
+/* Bang tong hop diem tung trong hop xem chi tiet bai nop. */
+.st-summary-table { margin: 8px 0 12px 0; border: 1px solid #cbd5e1; }
+.st-summary-table th { background: #1f2937; color: #fff; text-align: center; padding: 6px 10px; }
+.st-summary-table td { padding: 6px 10px; border-top: 1px solid rgba(0, 0, 0, .12); }
+/* Bang vi du huong dan sinh test. */
+.guide-table { border-collapse: collapse; width: 100%; margin-top: 6px; background: #fff; }
+.guide-table th, .guide-table td { border: 1px solid #d7dce5; padding: 5px 8px; text-align: center; font-size: 13px; }
+.guide-table thead th { background: #1f2937; color: #fff; }
+/* Hang bai nop trong tab Bai nop - bam de xem chi tiet. */
+#subTable tr.clickable { cursor: pointer; }
+#subTable tr.clickable:hover { background: #eef2ff; }

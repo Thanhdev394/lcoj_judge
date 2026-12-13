@@ -75,6 +75,12 @@
         <label>Thời gian (ms) <input id="t_tl" type="number" value="1000"></label>
         <label>Bộ nhớ (MB) <input id="t_ml" type="number" value="256"></label>
         <label>Điểm tối đa <input id="t_score" type="number" step="any" value="100"></label>
+        <label>Chế độ tính điểm
+          <select id="t_scoring">
+            <option value="test">Chấm từng test lẻ</option>
+            <option value="subtask">Chấm gom nhóm Subtask - IOI/VOI</option>
+          </select>
+        </label>
       </div>
       <div class="row">
         <label>Chế độ nhập/xuất
@@ -163,7 +169,7 @@
     <div class="card">
       <h2>Danh sách test của bài <button id="tc_reload" class="secondary">Tải lại</button></h2>
       <table class="compact" id="tcTable"><thead><tr>
-        <th>#</th><th>Nhóm</th><th>Trọng số</th><th>Input</th><th>Output</th><th>Thao tác</th>
+        <th>#</th><th>Nhóm</th><th>Subtask</th><th>Trọng số</th><th>Input</th><th>Output</th><th>Thao tác</th>
       </tr></thead><tbody></tbody></table>
       <div id="tc_preview" class="test-preview-panel hidden"></div>
       <h3 style="margin-top:14px">Thêm một cặp test thủ công</h3>
@@ -187,44 +193,71 @@
       <details class="guide-box" id="g_guide">
         <summary>Hướng dẫn chi tiết cách cấu hình &amp; sinh test chặt</summary>
         <div class="guide-content">
-          <h4>Quy trình 3 bước</h4>
+          <h4>Bước 1 - Nhập sample.inp và sample.out</h4>
           <ul>
-            <li>Bước 1: biên dịch code chuẩn và đối chiếu với <code>sample.inp</code> / <code>sample.out</code> (Token Checker).</li>
-            <li>Bước 2: sinh input theo cấu trúc đã chọn (xem bên dưới).</li>
-            <li>Bước 3: chạy code chuẩn trên mọi test để thu output và lưu vào cơ sở dữ liệu. Test cũ của bài sẽ bị thay thế.</li>
+            <li>Dán (hoặc kéo-thả) <code>sample.inp</code> và <code>sample.out</code> vào hai ô bên dưới. Engine dùng <code>sample.inp</code> để tự động suy luận khuôn dạng đầu vào: số đơn, dãy 1 chiều, ma trận, đồ thị, nhiều bộ test <code>T</code>... Khuôn dạng này được áp dụng đồng nhất cho toàn bộ các Subtask (hoặc toàn bộ test ở chế độ 1 giới hạn chung).</li>
+            <li>Trước khi sinh hàng loạt, hệ thống biên dịch <code>Code chuẩn</code> và đối chiếu với <code>sample.out</code> bằng Token Checker; code chuẩn phải khớp 100% với sample, sai sẽ dừng và báo lỗi chi tiết.</li>
           </ul>
-          <h4>Lựa chọn cấu trúc sample</h4>
+          <h4>Bước 2 - Chọn chế độ sinh test</h4>
           <ul>
-            <li><code>auto</code> - tự nhận diện: empty, single, line, array, matrix, tree, graph, multi_test.</li>
-            <li><code>empty</code> - <code>sample.inp</code> trống hoàn toàn (bài không có dữ liệu vào như Hello World): giữ input trống cho mọi test.</li>
-            <li><code>single</code> - một dòng, một số nguyên duy nhất N: sinh test biên (0, 1, 2, max_val) và số ngẫu nhiên tới max_val.</li>
-            <li><code>line</code> - một dòng K số nguyên (ví dụ bài A B): sinh K số ngẫu nhiên và giá trị biên chạm trần max_val.</li>
-            <li><code>array</code> - dòng 1 là N, sau đó N số trên mỗi dòng; <code>matrix</code> - dòng 1 là r c, sau đó ma trận.</li>
-            <li><code>tree</code> / <code>graph</code> - N (N M) rồi N-1 (M) cạnh; <code>multi_test</code> - số test T rồi T khối array.</li>
+            <li><code>1 giới hạn chung</code>: giữ nguyên form nhập một bộ N tối đa, Giá trị tối đa, Giá trị tối thiểu, Số test như trước đây.</li>
+            <li><code>Chia Subtask (Chuẩn VOI / HSG)</code>: ẩn ô giới hạn đơn lẻ và hiển thị bảng cấu hình danh sách Subtask động. Dùng nút nhanh <code>Mẫu 3 Subtask (30% - 30% - 40%)</code> hoặc <code>Mẫu 4 Subtask VOI (20% - 20% - 30% - 30%)</code>, hoặc tự bấm <code>+ Thêm Subtask</code>.</li>
+            <li>Cấu hình từng hàng: <code>Số test</code> của từng nhóm; <code>Tỷ trọng điểm (%)</code> - tổng tất cả các hàng bắt buộc bằng đúng 100%; <code>N tối đa (max_n)</code>; <code>Giá trị min</code> (để trống hệ thống tự suy ra cho phép số âm hay không dựa trên sample.inp); <code>Giá trị max</code>.</li>
+            <li>Cột <code>Đặc thù dữ liệu</code>: <code>Tổng quát (đủ biên &amp; bẫy)</code> - 4 tầng test đầy đủ; <code>Chỉ số dương (&gt; 0)</code> - mọi số sinh ra &gt; 0; <code>Dãy tăng dần / đã sắp xếp</code> - bẫy thuật toán chưa sắp xếp; <code>Toàn giá trị bằng nhau</code> - bẫy chia để trị / quicksort tệ nhất; <code>Biên cực đại (chống tràn số)</code> - giá trị chạm trần, bắt lỗi tràn int 32-bit sang long long.</li>
+            <li>Dòng tổng hợp dưới bảng cảnh báo màu đỏ và khóa nút <code>Tạo test tự động</code> nếu tổng tỷ trọng khác 100% hoặc có Subtask có Số test &lt;= 0.</li>
           </ul>
-          <h4>Ý nghĩa tham số</h4>
+          <h4>Bước 3 - Dán Code chuẩn &amp; cơ chế chấm điểm Subtask</h4>
           <ul>
-            <li><code>max_n</code>: kích thước kịch trần cho test stress (số phần tử / số đỉnh).</li>
-            <li><code>max_val</code>: giá trị tối đa của mỗi số (test overflow chạm 10^9 và max_val).</li>
-            <li><code>Số test</code>: từ 1 trở lên - 1 test chỉ tạo sample; 2-3 test gồm sample + corner; từ 4 test trở lên chia đủ 4 tầng (sample, corner, overflow, stress).</li>
+            <li>Dán code chuẩn (hoặc kéo-thả tệp .cpp / .py) rồi bấm <code>Tạo test tự động (1 lần bấm)</code>. Hệ thống chạy code chuẩn trên mọi input để thu output, tự động gán nhãn <code>Subtask #1, #2...</code> cho từng test và tự động chuyển bài thi sang chế độ <b>Chấm gom nhóm Subtask</b>.</li>
+            <li>Cơ chế chấm: thí sinh chỉ nhận điểm của một Subtask khi vượt qua 100% các test thuộc Subtask đó; có bất kỳ test nào sai / TLE thì Subtask đó bằng 0 điểm. Tổng điểm bài thi là tổng điểm các Subtask đạt được. Vẫn lưu trạng thái (AC, WA, TLE, RTE...) và thời gian/bộ nhớ từng test.</li>
+            <li>Giáo viên có thể đổi lại <code>Chế độ tính điểm</code> trong form Sửa bài thi: <code>Chấm từng test lẻ</code> hoặc <code>Chấm gom nhóm Subtask - IOI/VOI</code>.</li>
           </ul>
-          <h4>Lưu ý viết code chuẩn (C++)</h4>
-          <ul>
-            <li>Dùng <code>#include &lt;iostream&gt;</code> (hoặc cstdio), đọc từ <code>stdin</code> / ghi ra <code>stdout</code> nếu chế độ I/O của bài là stdio hoặc auto.</li>
-            <li>Code phải cho đúng output trên sample trước; sai sample hệ thống sẽ dừng và báo lỗi chi tiết.</li>
-          </ul>
+          <h4>Ví dụ minh họa cấu hình thực tế (Mẫu 3 Subtask)</h4>
+          <table class="guide-table">
+            <thead><tr><th>Subtask</th><th>Số test</th><th>Tỷ trọng</th><th>N tối đa</th><th>Giá trị max</th><th>Mục tiêu</th></tr></thead>
+            <tbody>
+              <tr><td>Subtask 1</td><td>6</td><td>30%</td><td>N &lt;= 100</td><td>100</td><td>vét cạn O(N^3)</td></tr>
+              <tr><td>Subtask 2</td><td>6</td><td>30%</td><td>N &lt;= 5000</td><td>100000</td><td>thuật toán O(N^2)</td></tr>
+              <tr><td>Subtask 3</td><td>8</td><td>40%</td><td>N &lt;= 100000</td><td>1000000000</td><td>thuật toán tối ưu O(N log N)</td></tr>
+            </tbody>
+          </table>
         </div>
       </details>
       <div class="row">
         <label>Bài <select id="g_task"></select></label>
         <label>Ngôn ngữ code chuẩn <select id="g_lang"><option value="cpp">C++17</option><option value="python">Python 3</option></select></label>
+        <label>Cấu trúc
+          <select id="g_hint"><option>auto</option><option>empty</option><option>single</option><option>line</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
+        </label>
+        <label>Chế độ sinh test
+          <select id="g_sm">
+            <option value="single">1 giới hạn chung</option>
+            <option value="subtask">Chia Subtask (Chuẩn VOI / HSG)</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" id="g_single_cfg">
         <label>N tối đa (max_n) <input id="g_n" type="number" min="2" value="100000"></label>
         <label>Giá trị tối đa (max_val) <input id="g_v" type="number" value="1000000000"></label>
         <label>Giá trị tối thiểu (tùy chọn) <input id="g_min" type="number" placeholder="tự suy ra"></label>
         <label>Số test <input id="g_num" type="number" min="1" value="25"></label>
-        <label>Cấu trúc
-          <select id="g_hint"><option>auto</option><option>empty</option><option>single</option><option>line</option><option>array</option><option>matrix</option><option>tree</option><option>graph</option><option>multi_test</option></select>
-        </label>
+      </div>
+      <div id="g_sub_cfg" class="hidden">
+        <div class="row">
+          <button type="button" id="st_add" class="secondary">+ Thêm Subtask</button>
+          <button type="button" id="st_t3" class="secondary">Mẫu 3 Subtask (30% - 30% - 40%)</button>
+          <button type="button" id="st_t4" class="secondary">Mẫu 4 Subtask VOI (20% - 20% - 30% - 30%)</button>
+        </div>
+        <div class="st-wrap">
+          <table class="st-table" id="stTable">
+            <thead><tr>
+              <th>Subtask</th><th>Số test</th><th>Tỷ trọng điểm (%)</th><th>N tối đa (max_n)</th>
+              <th>Giá trị min</th><th>Giá trị max</th><th>Đặc thù dữ liệu</th><th style="width:70px"></th>
+            </tr></thead>
+            <tbody id="st_rows"></tbody>
+          </table>
+        </div>
+        <div id="st_summary" class="st-summary"></div>
       </div>
       <label class="muted">Code chuẩn (kéo-thả .cpp / .py / .txt vào đây; Tab thụt lề, Ctrl+Enter để chạy)</label>
       <div id="g_code_hint" class="dropzone-hint">Kéo-thả tệp code chuẩn vào khung dưới hoặc bấm chọn tệp.</div>
@@ -289,6 +322,17 @@
       </div>
     </div>
   </section>
+
+  <!-- XEM CHI TIET BAI NOP (giao vien) -->
+  <div id="sd_modal" class="u-modal hidden">
+    <div class="u-modal-box" style="max-width:760px">
+      <h3 id="sd_title">Chi tiết bài nộp</h3>
+      <div id="sd_body"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="sd_close" class="secondary">Đóng</button>
+      </div>
+    </div>
+  </div>
 
   <!-- DON VI (TRUONG) -->
   <section id="tab-schools" class="hidden">
@@ -468,6 +512,7 @@ function taskAction(a, id) {
     editingTask = id; $('t_title').textContent = 'Sửa bài ' + t.code; $('t_code').value = t.code; $('t_code').disabled = true;
     $('t_name').value = t.title; $('t_tl').value = t.time_limit_ms; $('t_ml').value = Math.round(t.memory_limit_kb / 1024);
     $('t_score').value = t.max_score; $('t_io').value = t.io_mode; $('t_in').value = t.input_file; $('t_out').value = t.output_file;
+    $('t_scoring').value = (t.scoring_mode === 'subtask') ? 'subtask' : 'test';
     $('t_checker').value = t.checker; $('t_eps').value = t.float_eps; $('t_pos').value = t.position; $('t_stmt').value = t.statement_text || '';
     $('t_mode').value = (t.checker_lang === 'cpp') ? 'cpp' : 'diff';
     $('t_ccheck').value = t.checker_code || '';
@@ -492,6 +537,7 @@ function resetTask() {
   editingTask = null; $('t_title').textContent = 'Thêm bài thi'; $('t_code').disabled = false;
   ['t_code', 't_name', 't_in', 't_out', 't_stmt', 't_inspec', 't_outspec', 't_note', 't_sin', 't_sout'].forEach(i => $(i).value = '');
   $('t_tl').value = 1000; $('t_ml').value = 256; $('t_score').value = 100; $('t_io').value = 'auto'; $('t_checker').value = 'token'; $('t_eps').value = '0.000001'; $('t_pos').value = 0;
+  $('t_scoring').value = 'test';
   $('t_mode').value = 'diff'; $('t_ccheck').value = '';
   $('t_ccheck_wrap').classList.add('hidden'); $('t_tpl_bar').classList.add('hidden');
   $('t_stmt_file').value = '';
@@ -625,7 +671,8 @@ $('t_save').onclick = async () => {
       input_spec: $('t_inspec').value, output_spec: $('t_outspec').value, note_text: $('t_note').value,
       sample_input: $('t_sin').value, sample_output: $('t_sout').value,
       checker_mode: $('t_mode').value,
-      checker_code: $('t_mode').value === 'cpp' ? $('t_ccheck').value : '' };
+      checker_code: $('t_mode').value === 'cpp' ? $('t_ccheck').value : '',
+      scoring_mode: $('t_scoring').value };
     const r = await api('/api/admin/tasks', { json: body });
     // Sau khi luu: neu co tep de da chon thi luu luon vao trang de bai.
     if (stmtPages.length) await uploadStatementPages(r.id);
@@ -729,14 +776,18 @@ async function loadTestcaseTab() {
 async function loadTestcases() {
   const id = currentTaskId();
   const tb = document.querySelector('#tcTable tbody');
-  if (!id) { tb.innerHTML = '<tr><td colspan="6" class="muted">Chưa có bài nào.</td></tr>'; return; }
+  if (!id) { tb.innerHTML = '<tr><td colspan="7" class="muted">Chưa có bài nào.</td></tr>'; return; }
   const rows = await api('/api/admin/tasks/' + id + '/testcases');
-  tb.innerHTML = rows.map(t =>
-    '<tr><td>' + t.idx + '</td><td>' + esc(t.group_name) + '</td><td>' + t.weight + '</td>' +
+  tb.innerHTML = rows.map(t => {
+    // Nhan Subtask #i (xx%) chi hien khi bai o che do chom nhom.
+    const st = t.subtask_weight > 0
+      ? '<span class="st-tag">Subtask #' + t.subtask + ' (' + (Math.round(t.subtask_weight * 10) / 10) + '%)</span>'
+      : '<span class="muted">-</span>';
+    return '<tr><td>' + t.idx + '</td><td>' + esc(t.group_name) + '</td><td>' + st + '</td><td>' + t.weight + '</td>' +
     '<td>' + fmtBytes(t.input_size) + '</td><td>' + fmtBytes(t.output_size) + '</td>' +
     '<td><button class="secondary" data-a="view" data-id="' + t.id + '">Xem</button> ' +
-    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>'
-  ).join('') || '<tr><td colspan="6" class="muted">Bài này chưa có test.</td></tr>';
+    '<button class="danger" data-a="del" data-id="' + t.id + '">Xóa</button></td></tr>';
+  }).join('') || '<tr><td colspan="7" class="muted">Bài này chưa có test.</td></tr>';
   tb.querySelectorAll('button').forEach(b => b.onclick = () => {
     const tid = +b.dataset.id;
     if (b.dataset.a === 'del') deleteTestcase(tid);
@@ -822,10 +873,108 @@ $('g_task').onchange = () => fillGenSampleFromTask($('g_task').value);
 
 let gCodeEditor = null, gSinEditor = null, gSoutEditor = null;
 
+// ---------------------------------------------------------------------------
+// Sinh test chia Subtask (VOI/HSG): bang cau hinh dong + mau nhanh
+// ---------------------------------------------------------------------------
+let stRows = [];
+const ST_SPECIALS = [
+  ['general', 'Tổng quát (đủ biên & bẫy)'],
+  ['positive', 'Chỉ số dương (> 0)'],
+  ['ascending', 'Dãy tăng dần / đã sắp xếp'],
+  ['equal', 'Toàn giá trị bằng nhau'],
+  ['boundary', 'Biên cực đại (chống tràn số)'],
+];
+
+function stSummary() {
+  const el = $('st_summary');
+  const sub = $('g_sm').value === 'subtask';
+  $('g_single_cfg').classList.toggle('hidden', sub);
+  $('g_sub_cfg').classList.toggle('hidden', !sub);
+  if (!sub) { $('g_go').disabled = false; el.textContent = ''; return; }
+  const tests = stRows.reduce((a, r) => a + (+r.num_tests || 0), 0);
+  const w = stRows.reduce((a, r) => a + (+r.weight || 0), 0);
+  const wOk = Math.abs(w - 100) < 0.01;
+  const rowsOk = stRows.length > 0 && stRows.every(r =>
+    +r.num_tests >= 1 && +r.num_tests <= 100 && +r.max_n >= 2 && +r.max_val >= 1);
+  el.textContent = stRows.length
+    ? 'Tổng số test: ' + tests + ' | Tổng tỷ trọng điểm: ' + (Math.round(w * 100) / 100) + '%'
+    : 'Chưa có Subtask nào - bấm + Thêm Subtask hoặc nạp khuôn mẫu.';
+  el.className = 'st-summary' + (wOk && rowsOk ? '' : ' st-bad');
+  $('g_go').disabled = !(wOk && rowsOk);
+}
+
+function stRender() {
+  $('st_rows').innerHTML = stRows.map((r, i) =>
+    '<tr><td class="st-id">Subtask ' + (i + 1) + '</td>' +
+    '<td><input type="number" min="1" max="100" data-i="' + i + '" data-k="num_tests" value="' + r.num_tests + '"></td>' +
+    '<td><input type="number" min="0" step="any" data-i="' + i + '" data-k="weight" value="' + r.weight + '"></td>' +
+    '<td><input type="number" min="2" data-i="' + i + '" data-k="max_n" value="' + r.max_n + '"></td>' +
+    '<td><input type="number" placeholder="tự suy ra" data-i="' + i + '" data-k="min_val" value="' + (r.min_val == null ? '' : r.min_val) + '"></td>' +
+    '<td><input type="number" data-i="' + i + '" data-k="max_val" value="' + r.max_val + '"></td>' +
+    '<td><select data-i="' + i + '" data-k="special">' +
+      ST_SPECIALS.map(s => '<option value="' + s[0] + '"' + (r.special === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') +
+    '</select></td>' +
+    '<td><button type="button" class="danger st-del" data-i="' + i + '">Xóa</button></td></tr>'
+  ).join('');
+  $('st_rows').querySelectorAll('input,select').forEach(el => {
+    el.onchange = () => {
+      const i = +el.dataset.i, k = el.dataset.k;
+      if (k === 'special') stRows[i].special = el.value;
+      else if (k === 'min_val') stRows[i].min_val = el.value === '' ? null : +el.value;
+      else stRows[i][k] = el.value === '' ? 0 : +el.value;
+      stSummary();
+    };
+  });
+  $('st_rows').querySelectorAll('.st-del').forEach(b => b.onclick = () => {
+    stRows.splice(+b.dataset.i, 1);
+    stRender();
+  });
+  stSummary();
+}
+
+function stTemplate3() {
+  stRows = [
+    { num_tests: 6, weight: 30, max_n: 100, min_val: null, max_val: 100, special: 'general' },
+    { num_tests: 6, weight: 30, max_n: 5000, min_val: null, max_val: 100000, special: 'general' },
+    { num_tests: 8, weight: 40, max_n: 100000, min_val: null, max_val: 1000000000, special: 'general' },
+  ];
+  stRender();
+}
+
+function stTemplate4() {
+  stRows = [
+    { num_tests: 5, weight: 20, max_n: 10, min_val: null, max_val: 100, special: 'general' },
+    { num_tests: 5, weight: 20, max_n: 100, min_val: null, max_val: 1000, special: 'general' },
+    { num_tests: 6, weight: 30, max_n: 10000, min_val: null, max_val: 100000, special: 'general' },
+    { num_tests: 6, weight: 30, max_n: 100000, min_val: null, max_val: 1000000000, special: 'general' },
+  ];
+  stRender();
+}
+
+$('st_add').onclick = () => {
+  stRows.push({ num_tests: 4, weight: 0, max_n: 1000, min_val: null, max_val: 1000000, special: 'general' });
+  stRender();
+};
+$('st_t3').onclick = stTemplate3;
+$('st_t4').onclick = stTemplate4;
+$('g_sm').onchange = () => {
+  if ($('g_sm').value === 'subtask' && !stRows.length) stTemplate3();
+  else stSummary();
+};
+
 async function runTestgen() {
   const msg = $('g_msg'), out = $('g_result');
+  const subMode = $('g_sm').value === 'subtask';
   const num = +$('g_num').value;
-  if (!(num >= 1)) { say(msg, 'Số test phải từ 1 trở lên', true); return; }
+  if (!subMode && !(num >= 1)) { say(msg, 'Số test phải từ 1 trở lên', true); return; }
+  if (subMode) {
+    const w = stRows.reduce((a, r) => a + (+r.weight || 0), 0);
+    if (!stRows.length || Math.abs(w - 100) >= 0.01 ||
+        stRows.some(r => !(+r.num_tests >= 1 && +r.max_n >= 2 && +r.max_val >= 1))) {
+      say(msg, 'Subtask chưa hợp lệ: tổng tỷ trọng phải bằng đúng 100% và mỗi hàng cần Số test >= 1, max_n >= 2, max_val >= 1', true);
+      return;
+    }
+  }
   out.innerHTML = ''; say(msg, 'Đang biên dịch, sinh test và chạy code chuẩn...');
   $('g_go').disabled = true;
   try {
@@ -834,14 +983,27 @@ async function runTestgen() {
     await api('/api/admin/tasks', { json: {
       id: +taskId, sample_input: $('g_sin').value, sample_output: $('g_sout').value } });
     const minv = $('g_min').value;
-    const r = await api('/api/admin/tasks/' + taskId + '/testgen', { json: {
+    const payload = {
       code_chuan: $('g_code').value, language: $('g_lang').value, sample_inp: $('g_sin').value, sample_out: $('g_sout').value,
       max_n: +$('g_n').value, max_val: +$('g_v').value, min_val: minv === '' ? null : +minv,
-      num_tests: num, structure_hint: $('g_hint').value } });
-    say(msg, 'Hoàn tất: cấu trúc "' + r.shape + '", ' + r.tests.length + ' test đã lưu vào cơ sở dữ liệu.');
+      num_tests: num, structure_hint: $('g_hint').value };
+    if (subMode) {
+      payload.subtasks = stRows.map(r => ({
+        num_tests: +r.num_tests, weight: +r.weight, max_n: +r.max_n,
+        min_val: r.min_val == null ? null : +r.min_val, max_val: +r.max_val, special: r.special }));
+    }
+    const r = await api('/api/admin/tasks/' + taskId + '/testgen', { json: payload });
+    if (r.scoring_mode === 'subtask') {
+      say(msg, 'Hoàn tất theo Subtask: ' + r.tests.length + ' test đã lưu, bài đã chuyển sang chế độ Chấm gom nhóm Subtask.');
+    } else {
+      say(msg, 'Hoàn tất: cấu trúc "' + r.shape + '", ' + r.tests.length + ' test đã lưu vào cơ sở dữ liệu.');
+    }
+    const stCols = subMode ? '<th>Subtask</th>' : '';
     out.innerHTML = (r.warnings.length ? '<div class="banner">' + r.warnings.map(esc).join('<br>') + '</div>' : '') +
-      '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Mô tả</th><th>Input</th><th>Output</th></tr></thead><tbody>' +
-      r.tests.map(t => '<tr><td>' + t.idx + '</td><td>' + esc(t.group) + '</td><td>' + esc(t.label) + '</td><td>' + fmtBytes(t.input_bytes) + '</td><td>' + fmtBytes(t.output_bytes) + '</td></tr>').join('') + '</tbody></table>';
+      '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th>' + stCols + '<th>Mô tả</th><th>Input</th><th>Output</th></tr></thead><tbody>' +
+      r.tests.map(t => '<tr><td>' + t.idx + '</td><td>' + esc(t.group) + '</td>' +
+        (subMode ? '<td><span class="st-tag">Subtask #' + t.subtask + ' (' + t.weight + '%)</span></td>' : '') +
+        '<td>' + esc(t.label) + '</td><td>' + fmtBytes(t.input_bytes) + '</td><td>' + fmtBytes(t.output_bytes) + '</td></tr>').join('') + '</tbody></table>';
     await loadTasks();
     fillGenSampleFromTask(taskId);
   } catch (e) { say(msg, 'Lỗi', true); out.innerHTML = '<pre class="log">' + esc(e.message) + '</pre>'; }
@@ -1019,11 +1181,60 @@ $('e_csv').onclick = async () => {
 async function loadSubs() {
   const d = await api('/api/admin/submissions');
   document.querySelector('#subTable tbody').innerHTML = d.submissions.map(s =>
-    '<tr><td>' + s.id + '</td><td>' + s.user_id + '</td><td>' + s.task_id + '</td><td>' + badge(s.status) + '</td><td>' + s.score.toFixed(2) +
+    '<tr class="clickable" data-id="' + s.id + '"><td>' + s.id + '</td><td>' + s.user_id + '</td><td>' + s.task_id + '</td><td>' + badge(s.status) + '</td><td>' + s.score.toFixed(2) +
     '</td><td>' + s.time_ms + ' ms</td><td>' + esc(s.io_used) + '</td><td><button class="secondary" data-id="' + s.id + '">Chấm lại</button></td></tr>').join('');
-  document.querySelectorAll('#subTable button').forEach(b => b.onclick = async () => { await api('/api/admin/submissions/' + b.dataset.id + '/rejudge', { method: 'POST' }); setTimeout(loadSubs, 500); });
+  document.querySelectorAll('#subTable button').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); api('/api/admin/submissions/' + b.dataset.id + '/rejudge', { method: 'POST' }).then(() => setTimeout(loadSubs, 500)); });
+  document.querySelectorAll('#subTable tr.clickable').forEach(tr => tr.onclick = () => openSubDetail(+tr.dataset.id));
 }
 $('s_reload').onclick = loadSubs;
+
+// ---------------------------------------------------------------------------
+// Xem chi tiet bai nop (giao vien): bang tong hop Subtask + chi tiet tung test
+// ---------------------------------------------------------------------------
+function subtaskSummaryHtml(d) {
+  if (d.scoring_mode !== 'subtask' || !d.results || !d.results.length) return '';
+  const groups = new Map();
+  for (const r of d.results) {
+    let g = groups.get(r.subtask);
+    if (!g) { g = { subtask: r.subtask, weight: r.subtask_weight, total: 0, ac: 0, firstFail: null }; groups.set(r.subtask, g); }
+    g.total++;
+    if (r.verdict === 'AC') g.ac++;
+    else if (g.firstFail == null) g.firstFail = r.idx;
+  }
+  const keys = Array.from(groups.keys()).sort((a, b) => a - b);
+  let html = '<table class="compact st-summary-table"><thead><tr><th>Subtask</th><th>Kết quả</th></tr></thead><tbody>';
+  for (const k of keys) {
+    const g = groups.get(k);
+    const full = d.max_score * g.weight / 100.0;
+    const line = (g.ac === g.total)
+      ? 'Đạt ' + full.toFixed(2) + '/' + full.toFixed(2) + ' điểm (' + g.ac + '/' + g.total + ' test)'
+      : '0.00/' + full.toFixed(2) + ' điểm - Dừng/Sai tại Test #' + g.firstFail;
+    html += '<tr><td><b>Subtask ' + g.subtask + ' (' + g.weight + '%)</b></td><td>' + line + '</td></tr>';
+  }
+  return html + '</tbody></table>';
+}
+
+async function openSubDetail(id) {
+  const box = $('sd_body');
+  box.innerHTML = '<b>Đang tải...</b>';
+  $('sd_modal').classList.remove('hidden');
+  try {
+    const d = await api('/api/submissions/' + id);
+    const s = d.submission;
+    let html = '<p><b>Bài nộp #' + s.id + '</b> - ' + badge(s.status) + ' - <b>' + s.score.toFixed(2) + '</b> điểm</p>';
+    if (d.compile_log) html += '<p><b>Thông báo biên dịch / hệ thống</b></p><pre class="log">' + esc(d.compile_log) + '</pre>';
+    html += subtaskSummaryHtml(d);
+    if (d.results.length) {
+      html += '<table class="compact"><thead><tr><th>Test</th><th>Nhóm</th><th>Kết quả</th><th>Thời gian</th><th>Bộ nhớ</th><th>Điểm</th><th>Ghi chú</th></tr></thead><tbody>' +
+        d.results.map(r => '<tr><td>' + r.idx + '</td><td>' + esc(r.group_name) + '</td><td>' + badge(r.verdict) + '</td><td>' + r.time_ms +
+          ' ms</td><td>' + r.memory_kb + ' KB</td><td>' + r.score.toFixed(2) + '</td><td>' + esc(r.message || '') + '</td></tr>').join('') +
+        '</tbody></table>';
+    }
+    box.innerHTML = html;
+  } catch (e) { box.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+$('sd_close').onclick = () => $('sd_modal').classList.add('hidden');
+$('sd_modal').addEventListener('click', (ev) => { if (ev.target === $('sd_modal')) $('sd_modal').classList.add('hidden'); });
 
 // ---------------------------------------------------------------------------
 // Danh muc Don vi (truong)

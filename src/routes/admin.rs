@@ -419,6 +419,8 @@ pub struct SaveTask {
     pub checker_mode: Option<String>,
     /// Nguon C++ cua custom checker (chi dung khi checker_mode = 'cpp').
     pub checker_code: Option<String>,
+    /// Che do cham diem: 'test' (mac dinh) hoac 'subtask' (chom gom IOI/VOI).
+    pub scoring_mode: Option<String>,
 }
 
 fn valid_code(code: &str) -> bool {
@@ -439,6 +441,11 @@ pub async fn save_task(
     if let Some(c) = &req.checker {
         if !["token", "float"].contains(&c.as_str()) {
             return Err(ApiError::bad("checker must be token or float"));
+        }
+    }
+    if let Some(m) = &req.scoring_mode {
+        if !["test", "subtask"].contains(&m.as_str()) {
+            return Err(ApiError::bad("scoring_mode must be test or subtask"));
         }
     }
     let checker_lang = match req.checker_mode.as_deref() {
@@ -464,7 +471,8 @@ pub async fn save_task(
              position=COALESCE(?,position), input_spec=COALESCE(?,input_spec), output_spec=COALESCE(?,output_spec), \
              note_text=COALESCE(?,note_text), sample_input=COALESCE(?,sample_input), \
              sample_output=COALESCE(?,sample_output), \
-             checker_lang=COALESCE(?,checker_lang), checker_code=COALESCE(?,checker_code) WHERE id=?",
+             checker_lang=COALESCE(?,checker_lang), checker_code=COALESCE(?,checker_code), \
+             scoring_mode=COALESCE(?,scoring_mode) WHERE id=?",
         )
         .bind(&req.title)
         .bind(&req.statement_text)
@@ -484,6 +492,7 @@ pub async fn save_task(
         .bind(&req.sample_output)
         .bind(&checker_lang)
         .bind(&req.checker_code)
+        .bind(&req.scoring_mode)
         .bind(id)
         .execute(&state.pool)
         .await?;
@@ -499,8 +508,8 @@ pub async fn save_task(
     let res = sqlx::query(
         "INSERT INTO tasks (contest_id, code, title, statement_text, time_limit_ms, memory_limit_kb, max_score, \
          io_mode, input_file, output_file, checker, float_eps, position, input_spec, output_spec, note_text, \
-         sample_input, sample_output, checker_lang, checker_code) \
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         sample_input, sample_output, checker_lang, checker_code, scoring_mode) \
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(contest.id)
     .bind(&code)
@@ -522,6 +531,7 @@ pub async fn save_task(
     .bind(&req.sample_output)
     .bind(checker_lang.unwrap_or_else(|| "diff".into()))
     .bind(req.checker_code.clone().unwrap_or_default())
+    .bind(req.scoring_mode.clone().unwrap_or_else(|| "test".into()))
     .execute(&state.pool)
     .await
     .map_err(|e| {
@@ -698,7 +708,8 @@ pub async fn list_testcases(
     require_admin(&state, &headers)?;
     let rows = sqlx::query_as::<_, TestcaseMeta>(
         "SELECT id, idx, group_name, weight, \
-         LENGTH(input_data) AS input_size, LENGTH(output_data) AS output_size \
+         LENGTH(input_data) AS input_size, LENGTH(output_data) AS output_size, \
+         subtask, subtask_weight \
          FROM testcases WHERE task_id=? ORDER BY idx",
     )
     .bind(id)
@@ -1009,6 +1020,24 @@ pub struct TestGenReq {
     pub min_val: Option<i64>,
     pub num_tests: Option<usize>,
     pub structure_hint: Option<String>,
+    /// Dinh dang chia Subtask (VOI/HSG): rong thi dung che do 1 gioi han chung.
+    #[serde(default)]
+    pub subtasks: Option<Vec<SubTaskGen>>,
+}
+
+/// Cau hinh 1 hang Subtask trong bang sinh test chia nhom.
+#[derive(Deserialize, Clone)]
+pub struct SubTaskGen {
+    pub num_tests: usize,
+    pub weight: f64,
+    pub max_n: u64,
+    #[serde(default, deserialize_with = "lenient_opt_i64")]
+    pub min_val: Option<i64>,
+    #[serde(default, deserialize_with = "lenient_opt_i64")]
+    pub max_val: Option<i64>,
+    /// general | positive | ascending | equal | boundary.
+    #[serde(default)]
+    pub special: Option<String>,
 }
 
 pub async fn testgen(
@@ -1035,6 +1064,7 @@ pub async fn testgen(
         min_val: req.min_val,
         num_tests: req.num_tests.unwrap_or(25),
         structure_hint: req.structure_hint.clone().unwrap_or_else(|| "auto".into()),
+        special: "general".into(),
     };
     let task_io = TaskIo {
         io_mode: task.io_mode.clone(),
@@ -1043,6 +1073,13 @@ pub async fn testgen(
         checker: CheckerKind::parse(&task.checker),
         float_eps: task.float_eps,
     };
+    // Che do chia Subtask (VOI/HSG): moi hang rieng gioi han + ty trong; luu gom theo subtask.
+    if let Some(subs) = &req.subtasks {
+        if !subs.is_empty() {
+            return generate_subtask_tests(&state, id, &task_io, &req, lang, subs).await;
+        }
+    }
+
     let report = testgen::generate(&state.cfg, &task_io, &params)
         .await
         .map_err(|m| ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
@@ -1080,6 +1117,114 @@ pub async fn testgen(
         })
         .collect();
     Ok(Json(json!({ "shape": report.shape, "warnings": report.warnings, "tests": tests })))
+}
+
+/// Sinh test chia theo Subtask: tung hang co rieng max_n / max_val / so test / ty trong.
+/// Luu vao testcases voi subtask = i, subtask_weight = weight_i va chuyen bai sang
+/// scoring_mode = 'subtask' (cham gom nhom - 100% test trong subtask moi nhan diem).
+async fn generate_subtask_tests(
+    state: &Shared,
+    id: i64,
+    task_io: &TaskIo,
+    req: &TestGenReq,
+    lang: Lang,
+    subs: &[SubTaskGen],
+) -> ApiResult<Json<Value>> {
+    let total_w: f64 = subs.iter().map(|s| s.weight).sum();
+    if (total_w - 100.0).abs() > 0.01 {
+        return Err(ApiError::bad(format!(
+            "tong ty trong cac Subtask phai bang 100.0% (hien tai {total_w}%)"
+        )));
+    }
+    for (i, s) in subs.iter().enumerate() {
+        if s.num_tests == 0 || s.num_tests > 100 {
+            return Err(ApiError::bad(format!("Subtask #{}: so test phai tu 1 den 100", i + 1)));
+        }
+        if s.max_n < 2 || s.max_n > 5_000_000 {
+            return Err(ApiError::bad(format!("Subtask #{}: max_n phai tu 2 den 5000000", i + 1)));
+        }
+        let max_val = s.max_val.unwrap_or(1_000_000_000);
+        if max_val < 1 {
+            return Err(ApiError::bad(format!("Subtask #{}: max_val phai lon hon 0", i + 1)));
+        }
+        if let Some(m) = &s.special {
+            if !["general", "positive", "ascending", "equal", "boundary"].contains(&m.as_str()) {
+                return Err(ApiError::bad(format!("Subtask #{}: dac thu du lieu khong hop le", i + 1)));
+            }
+        }
+    }
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("DELETE FROM testcases WHERE task_id=?").bind(id).execute(&mut *tx).await?;
+    let mut idx = 0usize;
+    let mut saved: Vec<Value> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for (i, s) in subs.iter().enumerate() {
+        let sub_id = (i + 1) as i64;
+        // Subtask 1 giu test sample; cac subtask sau sinh them 1 de bo sample trung.
+        let num = if i == 0 { s.num_tests } else { s.num_tests + 1 };
+        let params = TestGenParams {
+            language: lang,
+            code: req.code_chuan.clone(),
+            sample_inp: req.sample_inp.clone(),
+            sample_out: req.sample_out.clone(),
+            max_n: s.max_n,
+            max_val: s.max_val.unwrap_or(1_000_000_000),
+            min_val: s.min_val,
+            num_tests: num,
+            structure_hint: req.structure_hint.clone().unwrap_or_else(|| "auto".into()),
+            special: s.special.clone().unwrap_or_else(|| "general".into()),
+        };
+        let report = testgen::generate(&state.cfg, task_io, &params)
+            .await
+            .map_err(|m| ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
+        for w in &report.warnings {
+            warnings.push(format!("Subtask #{}: {w}", i + 1));
+        }
+        for t in &report.tests {
+            if i > 0 && t.group == "sample" {
+                continue;
+            }
+            idx += 1;
+            sqlx::query(
+                "INSERT INTO testcases (task_id, idx, group_name, input_data, output_data, weight, subtask, subtask_weight) \
+                 VALUES (?,?,?,?,?,1,?,?)",
+            )
+            .bind(id)
+            .bind(idx as i64)
+            .bind(t.group)
+            .bind(&t.input)
+            .bind(&t.output)
+            .bind(sub_id)
+            .bind(s.weight)
+            .execute(&mut *tx)
+            .await?;
+            saved.push(json!({
+                "idx": idx, "group": t.group, "label": t.label, "subtask": sub_id,
+                "weight": s.weight, "input_bytes": t.input.len(), "output_bytes": t.output.len()
+            }));
+        }
+    }
+    if saved.is_empty() {
+        return Err(ApiError::bad("khong sinh duoc test nao cho cac Subtask"));
+    }
+    sqlx::query(
+        "UPDATE tasks SET reference_lang=?, reference_code=?, scoring_mode='subtask' WHERE id=?",
+    )
+    .bind(lang.as_str())
+    .bind(&req.code_chuan)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let shape = testgen::analyze(&req.sample_inp, &req.structure_hint.clone().unwrap_or_else(|| "auto".into()))
+        .map(|s| s.name().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    Ok(Json(json!({
+        "shape": shape, "scoring_mode": "subtask",
+        "warnings": warnings, "tests": saved
+    })))
 }
 
 pub async fn export_themis(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Response> {

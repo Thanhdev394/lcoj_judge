@@ -41,6 +41,8 @@ pub struct TestGenParams {
     pub min_val: Option<i64>,
     pub num_tests: usize,
     pub structure_hint: String,
+    /// Dac thu du lieu cho Subtask: general | positive | ascending | equal | boundary.
+    pub special: String,
 }
 
 #[derive(Debug, Clone)]
@@ -729,12 +731,53 @@ pub fn split_counts(total: usize) -> (usize, usize, usize) {
 }
 
 pub fn build_inputs(shape: &Shape, ctx: &Ctx, total: usize, rng: &mut StdRng) -> Vec<(&'static str, String, String)> {
+    build_inputs_special(shape, ctx, total, rng, "general")
+}
+
+/// Sinh input co dac thu du lieu ung voi 1 Subtask:
+///   positive  - moi so > 0 (bo test toan 0, min dich len 1);
+///   ascending - moi mang sap xep tang dan (bay thuat toan sap xep sai);
+///   equal     - moi so bang nhau (bay quicksort/sliding window te nhat);
+///   boundary  - gia tri cham chan tren (bat loi tran int 32-bit);
+///   general   - du 4 tang bien/chan/ngau/nhan nhu binh thuong.
+pub fn build_inputs_special(
+    shape: &Shape,
+    ctx_in: &Ctx,
+    total: usize,
+    rng: &mut StdRng,
+    special: &str,
+) -> Vec<(&'static str, String, String)> {
+    let ctx_pos;
+    let ctx: &Ctx = if special == "positive" && ctx_in.lo < 1 {
+        ctx_pos = Ctx { lo: 1, ..*ctx_in };
+        &ctx_pos
+    } else {
+        ctx_in
+    };
+    let override_mode = match special {
+        "ascending" => Some(VMode::Ascending),
+        "equal" => Some(VMode::Equal),
+        "boundary" => Some(VMode::Boundary(ctx.hi)),
+        _ => None,
+    };
     let (c, o, s) = split_counts(total);
-    let plan = [
+    let mut plan = [
         ("corner", corner_specs(shape, ctx), c),
         ("overflow", overflow_specs(shape, ctx), o),
         ("stress", stress_specs(shape, ctx), s),
     ];
+    if special == "positive" || override_mode.is_some() {
+        for (_, specs, _) in plan.iter_mut() {
+            for sp in specs.iter_mut() {
+                if let Some(m) = override_mode {
+                    sp.mode = m;
+                } else if sp.mode == VMode::Zeros {
+                    // Che do so duong: khong duoc sinh toan 0.
+                    sp.mode = VMode::Random;
+                }
+            }
+        }
+    }
     let mut out = Vec::new();
     for (group, specs, count) in plan {
         if specs.is_empty() {
@@ -834,7 +877,7 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
     let shape = analyze(&p.sample_inp, &p.structure_hint)?;
     let ctx = Ctx { lo, hi: p.max_val, max_n: p.max_n as usize };
     let mut rng = StdRng::seed_from_u64(SEED);
-    let inputs = build_inputs(&shape, &ctx, total, &mut rng);
+    let inputs = build_inputs_special(&shape, &ctx, total, &mut rng, &p.special);
     let mut warnings = Vec::new();
     if matches!(shape, Shape::Empty) {
         warnings.push("sample_inp is empty: every generated test reuses the empty input".into());
@@ -925,6 +968,49 @@ mod tests {
         // hint khong khop voi du lieu van bao loi ro rang.
         assert!(analyze("5\n", "empty").is_err());
         assert!(analyze("", "array").is_err());
+    }
+
+    fn line_nums(text: &str) -> Vec<Vec<i64>> {
+        text.lines()
+            .skip(1) // bo dong dau (N)
+            .map(|l| l.split_whitespace().filter_map(|x| x.parse::<i64>().ok()).collect())
+            .filter(|v: &Vec<i64>| !v.is_empty())
+            .collect()
+    }
+
+    #[test]
+    fn special_modes_respect_subtask_limits() {
+        let shape = Shape::Array { extras: vec![], sample_n: 3, arrays: 1 };
+        let ctx = Ctx { lo: -100, hi: 1_000_000_000, max_n: 50 };
+        let mut rng = StdRng::seed_from_u64(7);
+
+        // positive: moi so trong day deu > 0 (du lieu min duoc dich len 1).
+        for (_, _, text) in build_inputs_special(&shape, &ctx, 8, &mut rng, "positive") {
+            for row in line_nums(&text) {
+                for v in row {
+                    assert!(v > 0, "positive sinh so <= 0: {text}");
+                }
+            }
+        }
+
+        // equal: moi dong chi co 1 gia tri lap lai (bay quicksort te nhat).
+        let mut rng = StdRng::seed_from_u64(8);
+        for (_, _, text) in build_inputs_special(&shape, &ctx, 8, &mut rng, "equal") {
+            for row in line_nums(&text) {
+                let first = row[0];
+                assert!(row.iter().all(|v| *v == first), "equal khong deu: {text}");
+            }
+        }
+
+        // boundary: moi so cham chan tren (bat loi tran so).
+        let mut rng = StdRng::seed_from_u64(9);
+        for (_, _, text) in build_inputs_special(&shape, &ctx, 8, &mut rng, "boundary") {
+            for row in line_nums(&text) {
+                for v in row {
+                    assert_eq!(v, ctx.hi, "boundary khong cham chan: {text}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1024,6 +1110,7 @@ int main(){ freopen("SUM.INP","r",stdin); freopen("SUM.OUT","w",stdout);
             min_val: Some(-1_000_000_000),
             num_tests: 25,
             structure_hint: "auto".into(),
+            special: "general".into(),
         }
     }
 

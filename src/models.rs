@@ -13,6 +13,7 @@ pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
      io_mode, input_file, output_file, checker, float_eps, position, reference_lang, \
      checker_code, checker_lang, \
      input_spec, output_spec, note_text, sample_input, sample_output, \
+     scoring_mode, \
      (SELECT COUNT(*) FROM task_statement_pages p WHERE p.task_id = tasks.id) AS statement_pages, \
      COALESCE((SELECT p.content_type FROM task_statement_pages p WHERE p.task_id = tasks.id \
        AND p.page_no = 0 LIMIT 1), '') AS statement_type";
@@ -68,6 +69,8 @@ pub struct Task {
     pub sample_input: Option<String>,
     /// Sample Output luu trong DB de dong bo voi tab Tu sinh test.
     pub sample_output: Option<String>,
+    /// 'test': cham tung test le; 'subtask': chom gom theo Subtask (IOI/VOI).
+    pub scoring_mode: String,
     /// So trang de bai dinh kem trong task_statement_pages (0 = chua co).
     pub statement_pages: i64,
     /// Content type cua trang dau: 'application/pdf', 'image/png', ... ('' = khong co).
@@ -86,6 +89,10 @@ pub struct TestcaseMeta {
     pub weight: i64,
     pub input_size: i64,
     pub output_size: i64,
+    /// So thu tu Subtask (1,2,3...) - chi y nghia khi scoring_mode = 'subtask'.
+    pub subtask: i64,
+    /// Ty trong diem cua Subtask (tong = 100.0).
+    pub subtask_weight: f64,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -122,6 +129,10 @@ pub struct SubmissionResult {
     pub memory_kb: i64,
     pub score: f64,
     pub message: Option<String>,
+    /// Subtask cua test nay (join testcases) - 1 khi bai cu khong co cot.
+    pub subtask: i64,
+    /// Ty trong diem Subtask tuong ung.
+    pub subtask_weight: f64,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
