@@ -73,7 +73,7 @@ task_json=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d '{
   "memory_limit_kb": 262144,
   "max_score": 100,
   "checker": "token"
-}' "$BASE/api/admin/tasks") || fail "tao bai that bai"
+}' "$BASE/api/admin/tasks") || fail "tao bai that bai: $(curl -s -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d '{"code":"SUM","title":"x"}' "$BASE/api/admin/tasks" | head -c 300)"
 task_id=$(echo "$task_json" | json_get 'd["id"]')
 log "da tao bai SUM (id=$task_id, io_mode=auto)"
 

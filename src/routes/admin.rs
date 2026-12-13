@@ -495,7 +495,7 @@ pub async fn save_task(
              position=COALESCE(?,position), input_spec=COALESCE(?,input_spec), output_spec=COALESCE(?,output_spec), \
              note_text=COALESCE(?,note_text), sample_input=COALESCE(?,sample_input), \
              sample_output=COALESCE(?,sample_output), \
-             samples_json=CASE WHEN ? THEN samples_json ELSE COALESCE(?,samples_json) END, \
+             samples_json=CASE WHEN ? THEN ? ELSE samples_json END, \
              constraints_text=COALESCE(?,constraints_text), \
              checker_lang=COALESCE(?,checker_lang), checker_code=COALESCE(?,checker_code), \
              scoring_mode=COALESCE(?,scoring_mode) WHERE id=?",
@@ -559,7 +559,8 @@ pub async fn save_task(
     .bind(&sample_input)
     .bind(&sample_output)
     .bind(&samples_json)
-    .bind(&req.constraints_text)
+    // constraints_text NOT NULL - payload cu khong co khoa thi dung rong.
+    .bind(req.constraints_text.clone().unwrap_or_default())
     .bind(checker_lang.unwrap_or_else(|| "diff".into()))
     .bind(req.checker_code.clone().unwrap_or_default())
     .bind(req.scoring_mode.clone().unwrap_or_else(|| "test".into()))
