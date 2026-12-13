@@ -200,16 +200,18 @@ pub async fn task_hud(
 
     // Danh sach weight tung subtask (empty neu khong che do subtask -> progress mode n=1).
     let weights: Vec<f64> = if task.scoring_mode == "subtask" {
-        sqlx::query_as::<_, (Option<i64>, Option<f64>)>(
+        let wrows = sqlx::query(
             "SELECT DISTINCT subtask, subtask_weight FROM testcases \
              WHERE task_id=? AND subtask IS NOT NULL AND subtask_weight > 0 ORDER BY subtask",
         )
         .bind(id)
         .fetch_all(&state.pool)
-        .await?
-        .into_iter()
-        .map(|(_, w)| w.unwrap_or(0.0))
-        .collect()
+        .await?;
+        wrows
+            .iter()
+            .filter_map(|r| r.try_get::<Option<f64>, _>("subtask_weight").ok().flatten())
+            .filter(|w| *w > 0.0)
+            .collect()
     } else {
         vec![]
     };
@@ -251,8 +253,8 @@ pub async fn task_hud(
         .fetch_all(&state.pool)
         .await?;
         for r in rows.iter() {
-            let st: i64 = r.get("st");
-            let sc: f64 = r.get::<Option<f64>, _>("sc").unwrap_or(0.0);
+            let st: i64 = r.try_get("st").unwrap_or(1);
+            let sc: f64 = r.try_get::<Option<f64>, _>("sc").ok().flatten().unwrap_or(0.0);
             let e = max_sc.entry(st).or_insert(0.0);
             if sc > *e {
                 *e = sc;
@@ -277,11 +279,11 @@ pub async fn task_hud(
         .await?;
         let mut best_tm: HashMap<i64, i64> = HashMap::new();
         for r in times.iter() {
-            let sid: i64 = r.get("sid");
-            let st: i64 = r.get("st");
-            let tm: i64 = r.get::<Option<i64>, _>("tm").unwrap_or(0);
-            let sc: f64 = r.get::<Option<f64>, _>("sc").unwrap_or(0.0);
-            let w: f64 = r.get::<Option<f64>, _>("w").unwrap_or(0.0);
+            let sid: i64 = r.try_get("sid").unwrap_or(0);
+            let st: i64 = r.try_get("st").unwrap_or(1);
+            let tm: i64 = r.try_get::<Option<i64>, _>("tm").ok().flatten().unwrap_or(0);
+            let sc: f64 = r.try_get::<Option<f64>, _>("sc").ok().flatten().unwrap_or(0.0);
+            let w: f64 = r.try_get::<Option<f64>, _>("w").ok().flatten().unwrap_or(0.0);
             if w > 0.0 && sc >= w - 1e-9 {
                 match best_tm.get(&st) {
                     Some(&prev) if prev < tm => {}
@@ -361,8 +363,8 @@ pub async fn task_hud(
             .bind(bs.id)
             .fetch_one(&state.pool)
             .await?;
-            let done: i64 = row.get("done");
-            let passed: i64 = row.get::<Option<i64>, _>("passed").unwrap_or(0);
+            let done: i64 = row.try_get("done").unwrap_or(0);
+            let passed: i64 = row.try_get::<Option<i64>, _>("passed").ok().flatten().unwrap_or(0);
             json!({ "done": done, "passed": passed, "total": total_tests })
         } else if let Some(pid) = pending_id {
             let done: i64 =
