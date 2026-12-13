@@ -485,3 +485,38 @@ tr.flash-me td:not(.cell) { animation: me-flash 1.5s ease-in-out 2; }
 .loc-card:hover { background: #1e40af; }
 .loc-top { top: 8px; }
 .loc-bottom { bottom: 40px; }
+
+/* ---------------------------------------------------------------------------
+   Modal quan ly tai khoan (sua / doi mat khau / xoa) trong tab Thí sinh
+   --------------------------------------------------------------------------- */
+.u-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+.u-modal-box {
+  background: #ffffff;
+  color: #111827;
+  border-radius: 8px;
+  padding: 18px 22px;
+  min-width: 360px;
+  max-width: 92vw;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.u-modal-box h3 { margin: 0 0 10px; font-size: 17px; }
+.u-modal-box label { color: #374151; font-size: 13px; }
+.u-modal-box input {
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 14px;
+  color: #111827;
+  background: #fff;
+}
+.u-modal-box .muted { color: #6b7280; font-size: 12px; }
+.u-actions { white-space: nowrap; }
+.u-actions button { padding: 3px 8px; font-size: 12px; }

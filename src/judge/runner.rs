@@ -166,8 +166,7 @@ fn execute_case_blocking(
     fn file_exceeds(p: &Path, cap: u64) -> bool {
         std::fs::metadata(p).map(|m| m.len() > cap).unwrap_or(false)
     }
-    let mut output_limit = false;
-    let mut output = Vec::new();
+    let (mut output_limit, mut output);
     if io.use_files {
         let op = case_dir.join(&io.output_file);
         output_limit = file_exceeds(&op, max_output_bytes);

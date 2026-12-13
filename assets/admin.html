@@ -271,7 +271,20 @@
     </div>
     <div class="card">
       <h2>Danh sách tài khoản <button id="u_reload" class="secondary">Tải lại</button></h2>
-      <table class="compact" id="userTable"><thead><tr><th>SBD</th><th>Họ tên</th><th>Lớp</th><th>Vai trò</th><th>Mật khẩu ban đầu</th></tr></thead><tbody></tbody></table>
+      <table class="compact" id="userTable"><thead><tr><th>SBD</th><th>Họ tên</th><th>Lớp</th><th>Vai trò</th><th>Mật khẩu ban đầu</th><th>Hành động</th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <!-- Modal quan ly tai khoan: sua / doi mat khau / xoa -->
+    <div id="u_modal" class="u-modal hidden">
+      <div class="u-modal-box">
+        <h3 id="u_modal_title"></h3>
+        <div id="u_modal_body"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="u_modal_ok">Lưu</button>
+          <button id="u_modal_cancel" class="secondary">Hủy</button>
+          <span id="u_modal_msg" class="muted"></span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -851,10 +864,97 @@ $('u_tickets').onclick = () => {
 };
 async function loadUsers() {
   const d = await api('/api/admin/users');
-  document.querySelector('#userTable tbody').innerHTML = d.users.map(u =>
-    '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) + '</td><td>' + esc(u.role) + '</td><td>' + esc(u.plain_ticket_pwd || u.initial_password || '') + '</td></tr>').join('');
+  uModalUsers = d.users;
+  document.querySelector('#userTable tbody').innerHTML = d.users.map(u => {
+    const isAdmin = u.role === 'admin';
+    const delBtn = isAdmin
+      ? '<button class="secondary" disabled title="Khong the xoa quan tri">Xóa</button>'
+      : '<button class="danger u-del" data-id="' + u.id + '">Xóa</button>';
+    return '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.full_name) + '</td><td>' + esc(u.class_name) +
+      '</td><td>' + esc(u.role) + '</td><td>' + esc(u.plain_ticket_pwd || u.initial_password || '') +
+      '</td><td class="u-actions">' +
+      '<button class="secondary u-edit" data-id="' + u.id + '">Sửa</button> ' +
+      '<button class="secondary u-pass" data-id="' + u.id + '">Đổi MK</button> ' +
+      delBtn + '</td></tr>';
+  }).join('');
+  document.querySelectorAll('#userTable .u-edit').forEach(b => b.onclick = () => openUserModal('edit', +b.dataset.id));
+  document.querySelectorAll('#userTable .u-pass').forEach(b => b.onclick = () => openUserModal('pass', +b.dataset.id));
+  document.querySelectorAll('#userTable .u-del').forEach(b => b.onclick = () => openUserModal('del', +b.dataset.id));
 }
 $('u_reload').onclick = loadUsers;
+
+// ---------------------------------------------------------------------------
+// Modal sua thong tin / doi mat khau / xoa tai khoan
+// ---------------------------------------------------------------------------
+let uModalMode = '', uModalId = null, uModalUsers = [];
+
+function openUserModal(mode, id) {
+  uModalMode = mode; uModalId = id;
+  const u = uModalUsers.find(x => x.id === id);
+  if (!u) return;
+  const msg = $('u_modal_msg'); msg.textContent = ''; msg.className = 'muted';
+  const ok = $('u_modal_ok');
+  if (mode === 'edit') {
+    $('u_modal_title').textContent = 'Sửa tài khoản ' + u.username;
+    const nameDisabled = u.username === 'admin' ? ' disabled' : '';
+    $('u_modal_body').innerHTML =
+      '<div class="row"><label>SBD <input id="um_username" value="' + esc(u.username) + '"' + nameDisabled + '></label></div>' +
+      '<div class="row"><label>Họ tên <input id="um_full" value="' + esc(u.full_name) + '"></label></div>' +
+      '<div class="row"><label>Lớp <input id="um_class" value="' + esc(u.class_name) + '"></label></div>';
+    ok.textContent = 'Lưu';
+  } else if (mode === 'pass') {
+    $('u_modal_title').textContent = 'Đổi mật khẩu ' + u.username;
+    $('u_modal_body').innerHTML =
+      '<div class="row"><label>Mật khẩu mới <input id="um_pass" type="text" size="18"></label>' +
+      '<button type="button" class="secondary" id="um_genpass">Tạo ngẫu nhiên</button></div>' +
+      '<p class="muted" id="um_pass_hint">Để trống rồi bấm Lưu cũng sẽ tự tạo mật khẩu ngẫu nhiên có chữ hoa.</p>';
+    ok.textContent = 'Đổi mật khẩu';
+    $('um_genpass').onclick = async () => {
+      try {
+        const r = await api('/api/admin/users/' + id + '/password', { json: {} });
+        $('um_pass').value = r.password;
+        say(msg, 'Đã tạo: ' + r.password);
+      } catch (e) { say(msg, e.message, true); }
+    };
+  } else {
+    $('u_modal_title').textContent = 'Xóa tài khoản ' + u.username;
+    $('u_modal_body').innerHTML =
+      '<p>Chắc chắn xóa <b>' + esc(u.username) + '</b> (' + esc(u.full_name) + ')? ' +
+      'Toàn bộ bài nộp, kết quả và dữ liệu giám sát của tài khoản này sẽ bị xóa vĩnh viễn.</p>';
+    ok.textContent = 'Xóa';
+  }
+  $('u_modal').classList.remove('hidden');
+}
+$('u_modal_cancel').onclick = () => $('u_modal').classList.add('hidden');
+$('u_modal').addEventListener('click', (ev) => { if (ev.target === $('u_modal')) $('u_modal').classList.add('hidden'); });
+
+$('u_modal_ok').onclick = async () => {
+  const msg = $('u_modal_msg');
+  try {
+    if (uModalMode === 'edit') {
+      await api('/api/admin/users/' + uModalId, {
+        json: {
+          username: $('um_username').value,
+          full_name: $('um_full').value,
+          class_name: $('um_class').value,
+        },
+      });
+      say(msg, 'Đã lưu');
+    } else if (uModalMode === 'pass') {
+      const pw = $('um_pass').value;
+      const r = await api('/api/admin/users/' + uModalId + '/password', {
+        json: pw ? { password: pw } : {},
+      });
+      say(msg, 'Mật khẩu mới: ' + r.password);
+      $('um_pass').value = r.password;
+    } else {
+      await api('/api/admin/users/' + uModalId, { method: 'DELETE' });
+      say(msg, 'Đã xóa tài khoản');
+      setTimeout(() => $('u_modal').classList.add('hidden'), 600);
+    }
+    await loadUsers();
+  } catch (e) { say(msg, e.message, true); }
+};
 $('p_go').onclick = async () => {
   try { await api('/api/admin/users/password', { json: { username: $('p_user').value, password: $('p_pass').value } }); say($('p_msg'), 'Đã đổi mật khẩu'); }
   catch (e) { say($('p_msg'), e.message, true); }

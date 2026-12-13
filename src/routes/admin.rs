@@ -28,13 +28,34 @@ use crate::models::{
 use crate::teacher_tools::{csv_export, excel_import, ticket_pdf};
 use crate::Shared;
 
-const PASSWORD_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+// Bo sinh mat khau: chu hoa + chu thuong + so, loai cac ky tu de nhem khi in
+// phieu bao danh (0, O, o, 1, l, I).
+const PASSWORD_UPPER: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ"; // A-Z loai O, I
+const PASSWORD_LOWER: &[u8] = b"abcdefghijkmnpqrstuvwxyz"; // a-z loai o, l
+const PASSWORD_DIGIT: &[u8] = b"23456789"; // 0-9 loai 0, 1
 
+/// Sinh mat khau ngau nhien 6-8 ky tu, dam bao it nhat 1 chu hoa,
+/// 1 chu thuong va 1 chu so.
 fn gen_password(len: usize) -> String {
+    use rand::seq::SliceRandom;
+    let len = len.clamp(6, 8);
     let mut rng = rand::thread_rng();
-    (0..len.clamp(4, 32))
-        .map(|_| PASSWORD_ALPHABET[rng.gen_range(0..PASSWORD_ALPHABET.len())] as char)
-        .collect()
+    let mut chars: Vec<u8> = vec![
+        PASSWORD_UPPER[rng.gen_range(0..PASSWORD_UPPER.len())],
+        PASSWORD_LOWER[rng.gen_range(0..PASSWORD_LOWER.len())],
+        PASSWORD_DIGIT[rng.gen_range(0..PASSWORD_DIGIT.len())],
+    ];
+    let all: Vec<u8> = PASSWORD_UPPER
+        .iter()
+        .chain(PASSWORD_LOWER.iter())
+        .chain(PASSWORD_DIGIT.iter())
+        .copied()
+        .collect();
+    while chars.len() < len {
+        chars.push(all[rng.gen_range(0..all.len())]);
+    }
+    chars.shuffle(&mut rng);
+    chars.into_iter().map(|c| c as char).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1302,6 +1323,155 @@ pub async fn set_password(
 }
 
 // ---------------------------------------------------------------------------
+// Quan ly tai khoan: sua thong tin, doi mat khau, xoa
+// ---------------------------------------------------------------------------
+
+/// Lay username + role cua mot user (None neu khong ton tai).
+async fn load_user_role(pool: &sqlx::SqlitePool, id: i64) -> Option<(String, String)> {
+    sqlx::query("SELECT username, role FROM users WHERE id=?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|r| {
+            (
+                r.try_get::<String, _>("username").unwrap_or_default(),
+                r.try_get::<String, _>("role").unwrap_or_default(),
+            )
+        })
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUserReq {
+    pub username: Option<String>,
+    pub full_name: Option<String>,
+    pub class_name: Option<String>,
+}
+
+/// PUT /api/admin/users/:id - sua SBD / ho ten / lop.
+/// Khong cho doi username cua tai khoan admin goc; role khong bao gio doi.
+pub async fn update_user(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateUserReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let Some((old_username, role)) = load_user_role(&state.pool, id).await else {
+        return Err(ApiError::not_found("user not found"));
+    };
+    let is_root_admin = old_username == "admin";
+
+    let new_username = req.username.as_ref().map(|u| u.trim().to_string());
+    if let Some(u) = &new_username {
+        if u.is_empty() || u.len() > 32 || !u.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            return Err(ApiError::bad("username must be 1-32 letters, digits, underscore or dash"));
+        }
+        if is_root_admin && *u != old_username {
+            return Err(ApiError::bad("cannot change username of the root admin account"));
+        }
+        if *u != old_username {
+            let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE username=? AND id!=?")
+                .bind(u)
+                .bind(id)
+                .fetch_one(&state.pool)
+                .await?;
+            if dup > 0 {
+                return Err(ApiError::bad(format!("SBD '{u}' already exists")));
+            }
+        }
+    }
+    let full_name = req.full_name.as_ref().map(|s| s.trim().to_string());
+    let class_name = req.class_name.as_deref().map(|s| s.trim().to_string());
+    sqlx::query(
+        "UPDATE users SET username=COALESCE(?,username), full_name=COALESCE(?,full_name), \
+         class_name=COALESCE(?,class_name) WHERE id=?",
+    )
+    .bind(new_username)
+    .bind(full_name)
+    .bind(class_name)
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    let _ = role;
+    Ok(Json(json!({ "ok": true, "id": id })))
+}
+
+#[derive(Deserialize)]
+pub struct ChangePasswordReq {
+    /// Mat khau moi tuy chinh; bo trong de sinh mat khau ngau nhien (co chu hoa).
+    pub password: Option<String>,
+}
+
+/// PUT /api/admin/users/:id/password - doi mat khau (hoac tao ngau nhien).
+/// Cap nhat ca password_hash (dang nhap) lan initial_password + plain_ticket_pwd
+/// (hien thi tren bang va xuat phieu ban PDF).
+pub async fn change_user_password(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<ChangePasswordReq>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let Some((username, role)) = load_user_role(&state.pool, id).await else {
+        return Err(ApiError::not_found("user not found"));
+    };
+    let password = match req.password {
+        Some(p) => {
+            let p = p.trim().to_string();
+            if p.len() < 4 {
+                return Err(ApiError::bad("password must have at least 4 characters"));
+            }
+            p
+        }
+        None => gen_password(6),
+    };
+    let salt = new_salt();
+    let hash = hash_password(&salt, &password);
+    sqlx::query(
+        "UPDATE users SET salt=?, password_hash=?, \
+         initial_password=CASE WHEN role='student' THEN ? ELSE '' END, \
+         plain_ticket_pwd=CASE WHEN role='student' THEN ? ELSE '' END WHERE id=?",
+    )
+    .bind(&salt)
+    .bind(&hash)
+    .bind(&password)
+    .bind(&password)
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    Ok(Json(json!({ "ok": true, "id": id, "username": username, "role": role, "password": password })))
+}
+
+/// DELETE /api/admin/users/:id - xoa tai khoan thi sinh (cascade bai nop, ket qua,
+/// su kien giam sat). Chan xoa tai khoan admin o tang API.
+pub async fn delete_user(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&state, &headers)?;
+    let Some((username, role)) = load_user_role(&state.pool, id).await else {
+        return Err(ApiError::not_found("user not found"));
+    };
+    if username == "admin" || role == "admin" {
+        return Err(ApiError::bad("cannot delete an administrator account"));
+    }
+    // proctor_status.user_id khong co FK -> xoa thu cong; cac bang con
+    // (submissions -> submission_results, proctor_events) cascade theo FK.
+    sqlx::query("DELETE FROM proctor_status WHERE user_id=?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    sqlx::query("DELETE FROM users WHERE id=?")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(json!({ "ok": true, "id": id, "username": username })))
+}
+
+// ---------------------------------------------------------------------------
 // Phieu ban PDF va CSV
 // ---------------------------------------------------------------------------
 
@@ -1426,6 +1596,24 @@ pub async fn rejudge_task(State(state): State<Shared>, headers: HeaderMap, Path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gen_password_has_upper_lower_digit_no_confusing() {
+        for _ in 0..300 {
+            let p = gen_password(6);
+            assert!((6..=8).contains(&p.len()), "do dai khong hop le: {p}");
+            assert!(p.chars().any(|c| c.is_ascii_uppercase()), "thieu chu hoa: {p}");
+            assert!(p.chars().any(|c| c.is_ascii_lowercase()), "thieu chu thuong: {p}");
+            assert!(p.chars().any(|c| c.is_ascii_digit()), "thieu so: {p}");
+            for bad in ['0', 'O', 'o', '1', 'l', 'I'] {
+                assert!(!p.contains(bad), "ky tu nham '{bad}': {p}");
+            }
+        }
+        // Do dai bi clamp vao6..8.
+        assert_eq!(gen_password(4).len(), 6);
+        assert_eq!(gen_password(64).len(), 8);
+        assert_eq!(gen_password(0).len(), 6);
+    }
 
     #[test]
     fn base64_decodes_known_vectors() {

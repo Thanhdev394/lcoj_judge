@@ -857,4 +857,129 @@ assert not left, left
 ' || fail "queue van thay bai SLOW sau khi cham xong"
 log "queue ticker OK: bat duoc bai DANG cham, sach sau khi xong"
 
+# ---------------------------------------------------------------------------
+# 23. Quan ly tai khoan: mat khau co chu hoa, sua thong tin, doi MK, xoa
+# ---------------------------------------------------------------------------
+gen=$(curl -sf -b "$ADMIN_JAR" -H 'Content-Type: application/json' \
+  -d '{"n": 2, "prefix": "QAA", "start": 1, "width": 3, "password_len": 6}' \
+  "$BASE/api/admin/users/generate") || fail "tao tai khoan QAA that bai"
+qa1_user=$(echo "$gen" | json_get 'd["accounts"][0]["username"]')
+qa1_pass=$(echo "$gen" | json_get 'd["accounts"][0]["password"]')
+qa2_user=$(echo "$gen" | json_get 'd["accounts"][1]["username"]')
+qa2_pass=$(echo "$gen" | json_get 'd["accounts"][1]["password"]')
+[ "$qa1_user" = "QAA001" ] || fail "SBD ky vong QAA001, thuc te $qa1_user"
+
+# Mat khau sinh ra:6-8 ky tu, co chu hoa + chu thuong + so, khong ky tu nham.
+python3 -c '
+import sys
+for p in sys.argv[1].split():
+    assert 6 <= len(p) <= 8, p
+    assert any(c.isupper() for c in p), p
+    assert any(c.islower() for c in p), p
+    assert any(c.isdigit() for c in p), p
+    assert not set(p) & set("0Oo1lI"), p
+' "$qa1_pass $qa2_pass" || fail "mat khau sinh ra khong dat: $qa1_pass / $qa2_pass"
+log "mat khau ngau nhien OK: $qa1_pass (chu hoa + thuong + so, khong ky tu nham)"
+
+# Lay id dua tren SBD.
+users_json=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users") || fail "danh sach tai khoan that bai"
+qa1_id=$(echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(u["id"] for u in d["users"] if u["username"] == sys.argv[1]))' "$qa1_user")
+qa2_id=$(echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(u["id"] for u in d["users"] if u["username"] == sys.argv[1]))' "$qa2_user")
+admin_id=$(echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(u["id"] for u in d["users"] if u["username"] == "admin"))')
+
+# Sua thong tin (full_name / class_name / username).
+r=$(curl -sf -b "$ADMIN_JAR" -X PUT -H 'Content-Type: application/json' \
+  -d '{"username": "QAA001", "full_name": "Nguyen Van Binh", "class_name": "12A9"}' \
+  "$BASE/api/admin/users/$qa1_id") || fail "sua thong tin that bai"
+echo "$r" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True, d' \
+  || fail "sua thong tin khong tra ok"
+users_json=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users")
+echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+u = next(x for x in d["users"] if x["id"] == int(sys.argv[1]))
+assert u["full_name"] == "Nguyen Van Binh", u
+assert u["class_name"] == "12A9", u
+' "$qa1_id" || fail "thong tin khong duoc cap nhat"
+
+# Trung SBD bi chan.
+code=$(curl -s -o "$WORK/dup.json" -w '%{http_code}' -b "$ADMIN_JAR" -X PUT \
+  -H 'Content-Type: application/json' -d "{\"username\": \"$qa2_user\"}" \
+  "$BASE/api/admin/users/$qa1_id")
+[ "$code" = "400" ] || fail "trung SBD phai bi chan (http=$code): $(cat "$WORK/dup.json")"
+log "sua thong tin OK: ho ten/lop cap nhat, trung SBD bi chan"
+
+# Doi mat khau ngau nhien -> dang nhap bang mat khau moi.
+r=$(curl -sf -b "$ADMIN_JAR" -X PUT -H 'Content-Type: application/json' \
+  -d '{}' "$BASE/api/admin/users/$qa1_id/password") || fail "doi mat khau ngau nhien that bai"
+qa1_new=$(echo "$r" | json_get 'd["password"]')
+[ -n "$qa1_new" ] || fail "doi mat khau khong tra password"
+QJAR="$(mktemp)"
+code=$(curl -s -o "$WORK/login1.json" -w '%{http_code}' -c "$QJAR" -H 'Content-Type: application/json' \
+  -d "{\"username\": \"$qa1_user\", \"password\": \"$qa1_new\"}" "$BASE/api/login")
+[ "$code" = "200" ] || fail "dang nhap bang mat khau moi that bai: $(cat "$WORK/login1.json")"
+users_json=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users")
+echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+u = next(x for x in d["users"] if x["id"] == int(sys.argv[1]))
+assert u["plain_ticket_pwd"] == sys.argv[2], (u["plain_ticket_pwd"], sys.argv[2])
+' "$qa1_id" "$qa1_new" || fail "initial_password khong duoc cap nhat"
+
+# Doi mat khau tuy chinh -> dang nhap lai.
+r=$(curl -sf -b "$ADMIN_JAR" -X PUT -H 'Content-Type: application/json' \
+  -d '{"password": "MatKhauMoi9"}' "$BASE/api/admin/users/$qa1_id/password") \
+  || fail "doi mat khau tuy chinh that bai"
+code=$(curl -s -o "$WORK/login2.json" -w '%{http_code}' -c "$QJAR" -H 'Content-Type: application/json' \
+  -d "{\"username\": \"$qa1_user\", \"password\": \"MatKhauMoi9\"}" "$BASE/api/login")
+[ "$code" = "200" ] || fail "dang nhap bang mat khau tuy chinh that bai: $(cat "$WORK/login2.json")"
+log "doi mat khau OK: ngau nhien + tuy chinh, dang nhap duoc bang mat khau moi"
+
+# Admin goc khong doi username duoc.
+code=$(curl -s -o "$WORK/adm.json" -w '%{http_code}' -b "$ADMIN_JAR" -X PUT \
+  -H 'Content-Type: application/json' -d '{"username": "admin2"}' \
+  "$BASE/api/admin/users/$admin_id")
+[ "$code" = "400" ] || fail "doi username admin phai bi chan (http=$code)"
+
+# Xoa tai khoan thi sinh (co bai nop se cascade).
+curl -sf -c "$QJAR" -H 'Content-Type: application/json' \
+  -d "{\"username\": \"$qa2_user\", \"password\": \"$qa2_pass\"}" "$BASE/api/login" >/dev/null \
+  || fail "dang nhap $qa2_user that bai"
+sub=$(curl -sf -b "$QJAR" -H 'Content-Type: application/json' \
+  -d "{\"task_id\": $task_id, \"language\": \"cpp\", \"code\": \"#include <cstdio>\\nint main(){puts(\\\"6\\\");}\"}" \
+  "$BASE/api/submit") || fail "nop bai $qa2_user that bai"
+qa2_sub=$(echo "$sub" | json_get 'd["id"]')
+for i in $(seq 1 120); do
+  st=$(curl -sf -b "$QJAR" "$BASE/api/submissions?task_id=$task_id" | \
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(s["status"] for s in d if s["id"]==int(sys.argv[1])))' "$qa2_sub")
+  case "$st" in PENDING | RUNNING) sleep 1 ;; *) break ;; esac
+done
+curl -sf -b "$ADMIN_JAR" -X DELETE "$BASE/api/admin/users/$qa2_id" >/dev/null \
+  || fail "xoa tai khoan thi sinh that bai"
+users_json=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/users")
+echo "$users_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert not any(u["id"] == int(sys.argv[1]) for u in d["users"]), "van con tai khoan sau xoa"
+' "$qa2_id" || fail "tai khoan khong bien mat sau DELETE"
+subs_left=$(curl -sf -b "$ADMIN_JAR" "$BASE/api/admin/submissions" | \
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(1 for s in d["submissions"] if s["user_id"]==int(sys.argv[1])))' "$qa2_id")
+[ "$subs_left" = "0" ] || fail "con $subs_left bai nop cua tai khoan da xoa"
+
+# Chan xoa admin.
+code=$(curl -s -o "$WORK/deladmin.json" -w '%{http_code}' -b "$ADMIN_JAR" -X DELETE \
+  "$BASE/api/admin/users/$admin_id")
+[ "$code" = "400" ] || fail "xoa admin phai bi chan (http=$code): $(cat "$WORK/deladmin.json")"
+rm -f "$QJAR"
+log "xoa tai khoan OK: cascade bai nop, chan xoa admin"
+
 log "TOAN BO E2E PASS"
