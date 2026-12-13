@@ -276,24 +276,40 @@ if (document.readyState === 'loading') {
 }
 
 /* ------------------------------------------------------------------ */
-/* F1 Telemetri HUD (goc duoi phai, chi khi da dang nhap).             */
+/* F1 Live Telemetry HUD - Antonelli 2026                              */
+/* Chi hien khi thi sinh nop bai (PENDING/JUDGING -> ket qua cuoi).    */
 /* ------------------------------------------------------------------ */
 const F1 = {
   taskId: null,
-  collapsed: false,
+  subId: null,          // submission dang theo doi
+  visible: false,
+  closedByUser: false,  // thi sinh da bam x
   timerHandle: null,
   pollHandle: null,
   lang: 'cpp',
   mounted: false,
+  admin: false,
 };
 
 const F1_STATE_COLOR = {
-  fastest: '#a855f7', // muc tim - dat toi da + nhanh nhat
-  ac: '#22c55e',      // xanh - dat toi da diem
-  pending: '#eab308', // vang - dang chấm / partial
+  fastest: '#a855f7',
+  ac: '#22c55e',
+  pending: '#eab308',
   partial: '#eab308',
-  wrong: '#ef4444',   // do - 0 diem
-  none: '#cbd5e1',    // bac - chua nop
+  wrong: '#ef4444',
+  none: '#334155',
+};
+
+const F1_VERDICT_CLASS = {
+  AC: 'f1hud-v-ac',
+  WA: 'f1hud-v-wa',
+  TLE: 'f1hud-v-tle',
+  MLE: 'f1hud-v-mle',
+  RE: 'f1hud-v-re',
+  CE: 'f1hud-v-ce',
+  PENDING: 'f1hud-v-pending',
+  JUDGING: 'f1hud-v-pending',
+  RUNNING: 'f1hud-v-pending',
 };
 
 function f1LangBadge(lang) {
@@ -312,21 +328,29 @@ function f1SetLang(lang) {
   }
 }
 
-/* Ve sector theo che do: n<=1 progress bar; 2..5 cot; n>5 gon 4 cot. */
+/* Dinh dang thoi gian chay: 0.0s / 0.3s / 0.04s */
+function f1FmtSec(ms) {
+  if (!ms || ms <= 0) return '0.0s';
+  const s = ms / 1000;
+  if (s < 1) return s.toFixed(2) + 's';
+  if (s < 10) return s.toFixed(2).replace(/0$/, '') + 's';
+  return s.toFixed(1) + 's';
+}
+
+/* Ve sector theo che do n. */
 function f1RenderSectors(hud) {
   const box = document.getElementById('f1hud-secs');
   if (!box) return;
   const n = hud.n || 0;
   if (n <= 0) { box.innerHTML = ''; return; }
 
-  // Che do progress (n <= 1): thanh lien, nhan PROGRESS x/y hoac 100%.
   if (n === 1) {
     const p = hud.progress || { done: 0, passed: 0, total: 0 };
     const total = p.total || 0;
     const filled = total > 0 ? Math.round((p.done / total) * 100) : 0;
-    const label = total > 0 && p.done >= total
+    const label = (total > 0 && p.done >= total)
       ? '100%'
-      : ('PROGRESS ' + p.done + '/' + total);
+      : ('TEST ' + p.done + '/' + total);
     box.className = 'f1hud-secs f1hud-mode-progress';
     box.innerHTML =
       '<div class="f1hud-prog-label">' + esc(label) + '</div>' +
@@ -335,14 +359,12 @@ function f1RenderSectors(hud) {
   }
 
   const subs = hud.subtasks || [];
-  // n > 5: gon thanh 4 cot S1 | ... | S{n-1} | S{n}.
   if (n > 5) {
     box.className = 'f1hud-secs f1hud-mode-collapsed';
     const s1 = subs[0] || { state: 'none', i: 1 };
-    const mid = subs.slice(1, n - 2); // S2 .. S{n-2}
+    const mid = subs.slice(1, n - 2);
     const sLast = subs[n - 2] || { state: 'none', i: n - 1 };
     const sEnd = subs[n - 1] || { state: 'none', i: n };
-    // Mid: xanh neu all ac/fastest; vang neu co pending/partial; do neu all wrong; bac neu all none.
     let midState = 'none';
     if (mid.length) {
       if (mid.every((s) => s.state === 'ac' || s.state === 'fastest')) midState = 'ac';
@@ -362,7 +384,6 @@ function f1RenderSectors(hud) {
     return;
   }
 
-  // 2 <= n <= 5: n cot deu.
   box.className = 'f1hud-secs f1hud-mode-cols';
   box.innerHTML = subs.map((s) => f1SectorHtml('S' + s.i, s.state)).join('');
 }
@@ -373,41 +394,66 @@ function f1SectorHtml(label, state) {
     '<span>' + esc(label) + '</span><i style="background:' + color + '"></i></div>';
 }
 
-/* Cap nhat HUD tu /api/tasks/:id/hud + /api/ranking. */
-async function f1Refresh() {
-  if (!F1.mounted) return;
-  try {
-    const rank = await api('/api/ranking');
-    if (F1.taskId) {
-      const hud = await api('/api/tasks/' + F1.taskId + '/hud');
-      f1Apply(hud, rank);
-    } else {
-      // Chua chon bai: van hien header + so lon, an sector.
-      f1Apply({ n: 0, subtasks: [], progress: { done: 0, passed: 0, total: 0 }, frozen: rank && rank.frozen }, rank);
-      const secs = document.getElementById('f1hud-secs');
-      if (secs) secs.innerHTML = '';
-    }
-  } catch (e) { /* chua dang nhap -> bo qua */ }
+/* Hien HUD khi thi sinh nop bai. */
+function f1OnSubmit(subId, task) {
+  if (F1.admin || !F1.mounted) return;
+  F1.subId = subId || null;
+  if (task && task.id) F1.taskId = task.id;
+  F1.closedByUser = false;
+  F1.visible = true;
+  const root = document.getElementById('f1hud');
+  if (root) root.hidden = false;
+  f1Refresh();
 }
 
-function f1Apply(hud, rankBoard) {
+/* Nguoi dung bam x. */
+function f1Close() {
+  F1.visible = false;
+  F1.closedByUser = true;
+  F1.subId = null;
   const root = document.getElementById('f1hud');
-  if (!root) return;
+  if (root) root.hidden = true;
+  if (F1.timerHandle) { clearInterval(F1.timerHandle); F1.timerHandle = null; }
+}
+
+/* Cap nhat HUD: submission + task hud + ranking. */
+async function f1Refresh() {
+  if (!F1.mounted || F1.admin || !F1.visible || F1.closedByUser) return;
+  try {
+    let sub = null;
+    if (F1.subId) {
+      const d = await api('/api/submissions/' + F1.subId);
+      sub = d && d.submission ? d.submission : null;
+      // Ket qua cuoi -> van giu HUD den khi nguoi dung tat.
+      if (sub && sub.task_id && !F1.taskId) F1.taskId = sub.task_id;
+    }
+    const rank = await api('/api/ranking');
+    let hud = null;
+    if (F1.taskId) {
+      hud = await api('/api/tasks/' + F1.taskId + '/hud');
+    }
+    f1Apply(hud, rank, sub);
+  } catch (e) { /* bo qua */ }
+}
+
+function f1Apply(hud, rankBoard, sub) {
+  const root = document.getElementById('f1hud');
+  if (!root || F1.admin) return;
+  if (!F1.visible || F1.closedByUser) { root.hidden = true; return; }
   root.hidden = false;
 
-  // Ten + hang + logo.
+  // Header: hang / logo / ten / ngon ngu.
   const nameEl = document.getElementById('f1hud-name');
   const rankEl = document.getElementById('f1hud-rank');
   const logoEl = document.getElementById('f1hud-logo');
   if (nameEl && me) {
-    const nm = (me.full_name || me.username || '').toUpperCase();
-    nameEl.textContent = nm;
+    nameEl.textContent = (me.full_name || me.username || '').toUpperCase();
   }
   if (rankEl) {
-    rankEl.textContent = hud.rank != null ? ('P' + hud.rank) : '-';
+    rankEl.textContent = (hud && hud.rank != null) ? String(hud.rank) : '';
   }
   if (logoEl) {
-    if (hud.school_logo) {
+    if (hud && hud.school_logo) {
       logoEl.src = hud.school_logo;
       logoEl.hidden = false;
     } else {
@@ -415,101 +461,94 @@ function f1Apply(hud, rankBoard) {
     }
   }
 
-  // Khoang cach / FROZEN / leader.
-  const gapEl = document.getElementById('f1hud-gap');
-  const scoreEl = document.getElementById('f1hud-score');
-  const frozen = !!(hud.frozen || (rankBoard && rankBoard.frozen));
-  if (gapEl) {
-    if (frozen) {
-      gapEl.textContent = 'FROZEN';
-      gapEl.classList.add('f1hud-frozen');
-    } else {
-      gapEl.classList.remove('f1hud-frozen');
-      if (hud.leader && hud.rank === 1) {
-        gapEl.textContent = 'P1 LEADER';
-      } else if (hud.gap && hud.gap.to_rank != null) {
-        const d = hud.gap.diff;
-        gapEl.textContent = (d < 0 ? '' : '+') + d + ' vs P' + hud.gap.to_rank;
-      } else if (hud.leader) {
-        const d = Math.round((hud.total_score - (hud.leader.total_score || 0)) * 10) / 10;
-        gapEl.textContent = 'P1 LEADER';
-      } else {
-        gapEl.textContent = '';
-      }
+  // Dong 1: ma + ten bai.
+  const taskEl = document.getElementById('f1hud-task');
+  if (taskEl) {
+    let label = '';
+    if (F1.taskId && typeof tasks !== 'undefined' && tasks) {
+      const t = tasks.find((x) => x.id === F1.taskId);
+      if (t) label = (t.code ? t.code + ' - ' : '') + (t.title || '');
     }
+    taskEl.textContent = label;
+    taskEl.title = label;
   }
 
-  // So lon: tong diem; khi dang chấm -> dong ho.
-  if (scoreEl) {
-    if (hud.pending) {
-      scoreEl.classList.add('f1hud-timer');
-      f1TickTimer(hud.pending);
+  // Dong 2: runtime + verdict.
+  const rtEl = document.getElementById('f1hud-runtime');
+  if (rtEl) {
+    if (sub) {
+      const st = sub.status;
+      const judging = (st === 'PENDING' || st === 'RUNNING' || st === 'QUEUED');
+      if (judging) {
+        const since = (sub.created_ts || 0) * 1000;
+        const label = (st === 'RUNNING') ? 'JUDGING' : 'PENDING';
+        const draw = () => {
+          const ms = Math.max(0, Date.now() - serverSkew - since);
+          rtEl.innerHTML = esc(f1FmtSec(ms)) + '  <span class="f1hud-v-pending">' + label + '</span>';
+        };
+        draw();
+        if (F1.timerHandle) clearInterval(F1.timerHandle);
+        F1.timerHandle = setInterval(draw, 100);
+      } else {
+        if (F1.timerHandle) { clearInterval(F1.timerHandle); F1.timerHandle = null; }
+        const vclass = F1_VERDICT_CLASS[st] || '';
+        rtEl.innerHTML = esc(f1FmtSec(sub.time_ms)) +
+          '  <span class="' + vclass + '">' + esc(st) + '</span>';
+      }
     } else {
-      scoreEl.classList.remove('f1hud-timer');
       if (F1.timerHandle) { clearInterval(F1.timerHandle); F1.timerHandle = null; }
-      scoreEl.textContent = String(Math.round((hud.total_score || 0) * 10) / 10);
+      rtEl.textContent = '';
     }
   }
 
   // Sector.
-  f1RenderSectors(hud);
+  if (hud) f1RenderSectors(hud);
+  else {
+    const box = document.getElementById('f1hud-secs');
+    if (box) box.innerHTML = '';
+  }
 }
 
-function f1TickTimer(pending) {
-  const scoreEl = document.getElementById('f1hud-score');
-  if (!scoreEl) return;
-  const since = (pending.since_ts || 0) * 1000;
-  const draw = () => {
-    const ms = Math.max(0, Date.now() - serverSkew - since);
-    scoreEl.textContent = (ms / 1000).toFixed(1) + 's';
-  };
-  draw();
-  if (F1.timerHandle) clearInterval(F1.timerHandle);
-  F1.timerHandle = setInterval(draw, 100);
-}
-
-/* Mont HUD sau dang nhap. */
+/* Mont HUD - admin khong mont. */
 function mountF1Hud(user) {
   if (F1.mounted) return;
+  if (user && user.role === 'admin') { F1.admin = true; return; }
   F1.mounted = true;
   const root = document.getElementById('f1hud');
   if (!root) return;
+  root.hidden = true; // mac dinh an
 
-  // Chi hien sau khi chon bai (f1SetTask -> f1Refresh -> f1Apply).
-  root.hidden = true;
-
-  // Ngon ngu tu select hien tai.
   const langSel = document.getElementById('lang');
   if (langSel) {
     f1SetLang(langSel.value);
     langSel.addEventListener('change', () => f1SetLang(langSel.value));
   }
 
-  // Header -> /ranking.
+  // Header mo /ranking (tru nut x).
   const head = document.getElementById('f1hud-head');
   if (head) {
     head.addEventListener('click', (e) => {
-      if (e.target && e.target.id === 'f1hud-toggle') return;
+      if (e.target && e.target.id === 'f1hud-close') return;
       window.open('/ranking', '_blank');
     });
   }
 
-  // Nut thu gon.
-  const toggle = document.getElementById('f1hud-toggle');
-  if (toggle) {
-    toggle.addEventListener('click', (e) => {
+  const closeBtn = document.getElementById('f1hud-close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      F1.collapsed = !F1.collapsed;
-      root.classList.toggle('f1hud-collapsed', F1.collapsed);
-      toggle.textContent = F1.collapsed ? '+' : '-';
+      f1Close();
     });
   }
 
-  // Poll nhanh khi dang chấm, cham khi binh thuong.
+  // Poll: nhanh khi dang chấm, cham khi co ket qua / an.
   const loop = async () => {
     await f1Refresh();
-    const delay = (F1.taskId && (document.getElementById('f1hud-score') || {}).classList
-      && document.getElementById('f1hud-score').classList.contains('f1hud-timer')) ? 400 : 5000;
+    let delay = 5000;
+    if (F1.visible && !F1.closedByUser) {
+      const rt = document.getElementById('f1hud-runtime');
+      if (rt && rt.querySelector('.f1hud-v-pending')) delay = 400;
+    }
     F1.pollHandle = setTimeout(loop, delay);
   };
   loop();
@@ -518,10 +557,9 @@ function mountF1Hud(user) {
 /* Goi khi mo bai / chuyen bai. */
 function f1SetTask(taskId) {
   F1.taskId = taskId || null;
-  if (F1.mounted) f1Refresh();
 }
 
-/* Goi khi co su kien WS (submission / ranking). */
+/* Goi khi co su kien WS. */
 function f1OnWsEvent() {
-  if (F1.mounted) f1Refresh();
+  if (F1.mounted && F1.visible && !F1.closedByUser) f1Refresh();
 }

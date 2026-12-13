@@ -1492,18 +1492,31 @@ curl -sf "$BASE/admin" | grep -q 'vendor/katex/katex.min.js' || fail "admin.html
 curl -sf "$BASE/app.js" | grep -q 'lcojRenderMath' || fail "app.js thieu lcojRenderMath"
 log "Y4: KaTeX css/js/auto-render/fonts phuc vu 200 + nhung vao HTML OK"
 
-# Y5. F1 Telemetri HUD: cau truc HTML/CSS/JS + 3 che do sector + FROZEN + API.
+# Y5. F1 Live Telemetry HUD (Antonelli 2026): an mac dinh, hien khi nop bai, 3 che do sector.
 curl -sf "$BASE/" | grep -q 'id="f1hud"' || fail "index.html thieu #f1hud"
-curl -sf "$BASE/" | grep -q 'mountF1Hud' || fail "index.html thieu mountF1Hud"
+curl -sf "$BASE/" | grep -q 'id="f1hud" class="f1hud" hidden' || fail "HUD khong an mac dinh (hidden)"
+curl -sf "$BASE/" | grep -q 'f1hud-close' || fail "index.html thieu nut x f1hud-close"
+curl -sf "$BASE/" | grep -q 'f1hud-sepline' || fail "index.html thieu duong cyan phan cach"
+curl -sf "$BASE/" | grep -q 'f1OnSubmit' || fail "index.html thieu goi f1OnSubmit khi nop bai"
+curl -sf "$BASE/app.js" | grep -q 'function f1OnSubmit' || fail "app.js thieu f1OnSubmit"
+curl -sf "$BASE/app.js" | grep -q 'function f1Close' || fail "app.js thieu f1Close"
+curl -sf "$BASE/app.js" | grep -q "role === 'admin'" || fail "app.js khong tat HUD cho admin"
 curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-progress' || fail "app.js thieu che do progress n<=1"
 curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-cols' || fail "app.js thieu che do 2..5 cot"
 curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-collapsed' || fail "app.js thieu che do n>5 gon"
-curl -sf "$BASE/app.js" | grep -q 'FROZEN' || fail "app.js thieu FROZEN khi scoreboard freeze"
+curl -sf "$BASE/app.js" | grep -q 'TEST ' || fail "app.js thieu nhan TEST x/y"
 curl -sf "$BASE/app.js" | grep -q '#a855f7' || fail "app.js thieu mau muc tim sector"
 curl -sf "$BASE/app.js" | grep -q '/ranking' || fail "app.js header khong mo /ranking"
-curl -sf "$BASE/app.css" | grep -q '#e2e5ec' || fail "app.css thieu mau header #e2e5ec"
-curl -sf "$BASE/app.css" | grep -q '#191b22' || fail "app.css thieu mau body #191b22"
-curl -sf "$BASE/app.css" | grep -q '.f1hud-collapsed' || fail "app.css thieu collapsed"
+# Antonelli 2026: Cascadia, header #111318, cyan #00f5d4, body #161821, width 370.
+curl -sf "$BASE/app.css" | grep -q 'Cascadia Code' || fail "app.css thieu font Cascadia Code"
+curl -sf "$BASE/app.css" | grep -q 'font-style: normal !important' || fail "app.css khong ep font-style normal"
+curl -sf "$BASE/app.css" | grep -q '#111318' || fail "app.css thieu mau header #111318"
+curl -sf "$BASE/app.css" | grep -q '#00f5d4' || fail "app.css thieu duong cyan #00f5d4"
+curl -sf "$BASE/app.css" | grep -q '#161821' || fail "app.css thieu mau body #161821"
+curl -sf "$BASE/app.css" | grep -q 'width: 370px' || fail "app.css thieu width 370px"
+curl -sf "$BASE/app.css" | grep -q 'border-radius: 50%' || fail "app.css thieu logo tron"
+# Khong in nghieng.
+if curl -sf "$BASE/app.css" | grep -q 'font-style: italic'; then fail "app.css co font-style italic"; fi
 # Khong emoji trang tri trong vung F1 HUD.
 curl -sf "$BASE/" > "$WORK/index_check.html" || fail "tai index.html that bai"
 python3 - "$WORK/index_check.html" << 'PYEOF'
@@ -1519,12 +1532,11 @@ PYEOF
 # API HUD: 401 khi chua dang nhap (khong lo du lieu).
 hud_code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/tasks/1/hud")
 [ "$hud_code" = "401" ] || fail "GET /api/tasks/1/hud khong 401 khi anonymous (nhan $hud_code)"
-# Dang nhap cookie roi goi HUD -> 200 + JSON co n/subtasks/total_score/frozen.
+# Dang nhap cookie roi goi HUD -> 200 + JSON.
 HUD_JAR="$WORK/hud.jar"
 hud_code=$(curl -s -o "$WORK/hud_login.json" -w '%{http_code}' -c "$HUD_JAR" -H 'Content-Type: application/json' \
   -d "{\"username\":\"$stu_user\",\"password\":\"$stu_pass\"}" "$BASE/api/login")
 [ "$hud_code" = "200" ] || fail "dang nhap cho HUD that bai ($hud_code)"
-# Lay task id dau tien tu danh sach bai (da login).
 tasks_json=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks") || fail "GET /api/tasks that bai"
 task_hud_id=$(echo "$tasks_json" | json_get 'd["tasks"][0]["id"]')
 [ -n "$task_hud_id" ] || fail "khong co task nao de test HUD"
@@ -1544,17 +1556,22 @@ else:
         assert s["state"] in ("none", "pending", "ac", "partial", "wrong", "fastest"), f"state sai {s['state']}"
 print("HUD API OK n=", hud["n"], "frozen=", hud["frozen"], "rank=", hud["rank"])
 PYEOF
-# Freeze: HUD phai bao frozen=true va khong lo diem moi cua nguoi khac qua gap.
+# Freeze: API frozen=true, compute_board show_frozen=false -> khong lo hang moi cua nguoi khac.
 curl -sf -b "$ADMIN_JAR" -X POST "$BASE/api/admin/contests/$cid_e2e/freeze" >/dev/null \
   || fail "freeze cho HUD test that bai"
 hud_frozen=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks/$task_hud_id/hud" | json_get 'd["frozen"]')
 [ "$hud_frozen" = "True" ] || fail "HUD frozen=True khi scoreboard dong bang (nhan $hud_frozen)"
-# Rank van hien (khoa cong khai), nhung FE hien FROZEN o gap - kiem tra string trong JS.
-curl -sf "$BASE/app.js" | grep -q "gapEl.textContent = 'FROZEN'" || fail "app.js khong dat FROZEN vao gap khi freeze"
+# API dung show_frozen=false (khong co ?judge=1) -> hang cong khai bi dong bang.
+curl -sf -b "$HUD_JAR" "$BASE/api/ranking" | python3 -c '
+import json,sys
+b=json.load(sys.stdin)
+assert b.get("frozen") is True, "ranking khong frozen"
+print("ranking frozen OK - khong lo hang moi")
+'
 curl -sf -b "$ADMIN_JAR" -X POST "$BASE/api/admin/contests/$cid_e2e/unfreeze" >/dev/null \
   || fail "unfreeze sau HUD test that bai"
 hud_frozen2=$(curl -sf -b "$HUD_JAR" "$BASE/api/tasks/$task_hud_id/hud" | json_get 'd["frozen"]')
 [ "$hud_frozen2" = "False" ] || fail "HUD frozen=False sau unfreeze (nhan $hud_frozen2)"
-log "Y5: F1 HUD HTML/CSS/JS 3 che do sector + FROZEN + API /api/tasks/:id/hud OK"
+log "Y5: F1 HUD Antonelli - an mac dinh/nop bai/3 che do/Cascadia/FROZEN OK"
 
 log "TOAN BO E2E PASS"
