@@ -75,15 +75,16 @@
 <!-- F1 Telemetri HUD: mont sau khi da dang nhap -->
 <div id="f1hud" class="f1hud" hidden>
   <div class="f1hud-head" id="f1hud-head" title="Mở bảng điểm">
-    <span class="f1hud-rank" id="f1hud-rank">-</span>
+    <span class="f1hud-rank" id="f1hud-rank">1</span>
     <img class="f1hud-logo" id="f1hud-logo" alt="" hidden>
     <span class="f1hud-name" id="f1hud-name">-</span>
     <span class="f1hud-lang" id="f1hud-lang">C++</span>
-    <button type="button" class="f1hud-toggle" id="f1hud-toggle" title="Thu gọn / mở rộng">-</button>
+    <button type="button" class="f1hud-close" id="f1hud-close" title="Đóng HUD">x</button>
   </div>
+  <div class="f1hud-sepline" aria-hidden="true"></div>
   <div class="f1hud-body" id="f1hud-body">
-    <div class="f1hud-gap" id="f1hud-gap"></div>
-    <div class="f1hud-score" id="f1hud-score">0.0</div>
+    <div class="f1hud-task" id="f1hud-task"></div>
+    <div class="f1hud-runtime" id="f1hud-runtime"></div>
   </div>
   <div class="f1hud-secs" id="f1hud-secs"></div>
 </div>
@@ -386,6 +387,7 @@ async function doSubmit() {
       language: document.getElementById('lang').value,
       code: document.getElementById('code').value } });
     msg.className = 'okmsg'; msg.textContent = 'Đã nộp, mã bài #' + r.id;
+    if (typeof f1OnSubmit === 'function') f1OnSubmit(r.id, current);
     loadSubs();
   } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
 }

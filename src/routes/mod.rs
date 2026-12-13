@@ -277,46 +277,59 @@ mod tests {
     /// F1 HUD: cau truc HTML + CSS + JS du cac che do sector va freeze.
     #[test]
     fn f1_hud_structure_three_modes_and_freeze() {
-        // HTML: the HUD + id can thiet.
+        // HTML: the HUD an mac dinh + id can thiet (Antonelli 2026).
         assert!(INDEX_HTML.contains("id=\"f1hud\""), "thieu #f1hud");
         assert!(INDEX_HTML.contains("id=\"f1hud-head\""), "thieu #f1hud-head");
         assert!(INDEX_HTML.contains("id=\"f1hud-rank\""), "thieu #f1hud-rank");
         assert!(INDEX_HTML.contains("id=\"f1hud-logo\""), "thieu #f1hud-logo");
         assert!(INDEX_HTML.contains("id=\"f1hud-name\""), "thieu #f1hud-name");
         assert!(INDEX_HTML.contains("id=\"f1hud-lang\""), "thieu #f1hud-lang");
-        assert!(INDEX_HTML.contains("id=\"f1hud-toggle\""), "thieu #f1hud-toggle");
-        assert!(INDEX_HTML.contains("id=\"f1hud-score\""), "thieu #f1hud-score");
-        assert!(INDEX_HTML.contains("id=\"f1hud-gap\""), "thieu #f1hud-gap");
+        assert!(INDEX_HTML.contains("id=\"f1hud-close\""), "thieu nut x f1hud-close");
+        assert!(INDEX_HTML.contains("id=\"f1hud-task\""), "thieu #f1hud-task");
+        assert!(INDEX_HTML.contains("id=\"f1hud-runtime\""), "thieu #f1hud-runtime");
         assert!(INDEX_HTML.contains("id=\"f1hud-secs\""), "thieu #f1hud-secs");
-        // Mount chi khi dang nhap.
-        assert!(INDEX_HTML.contains("mountF1Hud"), "thieu goi mountF1Hud");
+        assert!(INDEX_HTML.contains("f1hud-sepline"), "thieu duong cyan phan cach");
+        // Mac dinh an + chi hien khi nop bai.
+        assert!(INDEX_HTML.contains("id=\"f1hud\" class=\"f1hud\" hidden"), "HUD khong an mac dinh");
+        assert!(INDEX_HTML.contains("f1OnSubmit"), "thieu goi f1OnSubmit khi nop bai");
+        assert!(APP_JS.contains("function f1OnSubmit"), "thieu f1OnSubmit");
+        assert!(APP_JS.contains("function f1Close"), "thieu f1Close");
+        assert!(APP_JS.contains("role === 'admin'"), "phai tat HUD cho admin");
         // Header -> /ranking.
         assert!(INDEX_HTML.contains("/ranking") || APP_JS.contains("/ranking"), "thieu link /ranking");
 
-        // JS: 3 che do sector + FROZEN + mau.
+        // JS: 3 che do sector + mau + khong FROZEN lo hang moi.
         assert!(APP_JS.contains("f1hud-mode-progress"), "thieu che do progress n<=1");
         assert!(APP_JS.contains("f1hud-mode-cols"), "thieu che do 2..5 cot");
         assert!(APP_JS.contains("f1hud-mode-collapsed"), "thieu che do n>5 gon");
-        assert!(APP_JS.contains("FROZEN"), "thieu nhan FROZEN khi freeze");
+        assert!(APP_JS.contains("TEST "), "thieu nhan TEST x/y");
         assert!(APP_JS.contains("#a855f7"), "thieu mau muc tim");
         assert!(APP_JS.contains("#22c55e"), "thieu mau xanh");
         assert!(APP_JS.contains("#eab308"), "thieu mau vang");
         assert!(APP_JS.contains("#ef4444"), "thieu mau do");
-        assert!(APP_JS.contains("#cbd5e1"), "thieu mau bac");
-        assert!(APP_JS.contains("PROGRESS"), "thieu nhan PROGRESS x/y");
+        assert!(APP_JS.contains("#334155"), "thieu mau track sector");
+        // Freeze: compute_board show_frozen=false -> khong lo hang moi.
+        assert!(INDEX_HTML.contains("f1hud-runtime"), "thieu runtime/verdict");
         // Khong emoji trang tri.
-        assert!(!INDEX_HTML.contains("🏁") && !INDEX_HTML.contains("🏎"), "emoji trong HTML");
+        assert!(!INDEX_HTML.contains("\u{1F3C1}") && !INDEX_HTML.contains("\u{1F3CE}"), "emoji trong HTML");
 
-        // CSS: mau header/body/sector + vi tri fixed.
+        // CSS: Antonelli 2026 - Cascadia, khong nghieng, header #111318, cyan, body #161821.
         assert!(APP_CSS.contains(".f1hud"), "thieu class .f1hud");
-        assert!(APP_CSS.contains("#e2e5ec"), "thieu mau header #e2e5ec");
-        assert!(APP_CSS.contains("#191b22"), "thieu mau body #191b22");
-        assert!(APP_CSS.contains("#13151b"), "thieu mau sector #13151b");
+        assert!(APP_CSS.contains("Cascadia Code"), "thieu font Cascadia Code");
+        assert!(APP_CSS.contains("font-style: normal !important"), "phai ep font-style normal");
+        assert!(APP_CSS.contains("#111318"), "thieu mau header #111318");
+        assert!(APP_CSS.contains("#00f5d4"), "thieu duong cyan #00f5d4");
+        assert!(APP_CSS.contains("#161821"), "thieu mau body #161821");
         assert!(APP_CSS.contains("position: fixed"), "thieu fixed position");
-        assert!(APP_CSS.contains(".f1hud-collapsed"), "thieu collapsed");
+        assert!(APP_CSS.contains("width: 370px"), "thieu width 370px (350-390)");
+        assert!(APP_CSS.contains("max-width: calc(100vw - 32px)"), "thieu max-width");
+        assert!(APP_CSS.contains("border-radius: 50%"), "thieu logo tron 50%");
+        assert!(APP_CSS.contains("text-overflow: ellipsis"), "thieu ellipsis ten bai");
         // 3 mode CSS.
         assert!(APP_CSS.contains("f1hud-mode-progress"), "CSS thieu progress");
         assert!(APP_CSS.contains("f1hud-mode-cols"), "CSS thieu cols");
         assert!(APP_CSS.contains("f1hud-mode-collapsed"), "CSS thieu collapsed");
+        // Khong in nghieng.
+        assert!(!APP_CSS.contains("font-style: italic"), "CSS duoc phep nghieng");
     }
 }
