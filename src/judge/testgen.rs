@@ -11,7 +11,7 @@ use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 
 use super::checker::{self, CheckerKind};
-use super::{compile, execute_case, resolve_io, Lang};
+use super::{compile_with_opts, execute_case, resolve_io, CompileOpts, Lang};
 use crate::config::Config;
 use crate::sandbox::RunVerdict;
 
@@ -1152,10 +1152,18 @@ pub async fn generate(cfg: &Config, task_io: &TaskIo, p: &TestGenParams) -> Resu
         .prefix("lcoj-gen-")
         .tempdir_in(cfg.work_root())
         .map_err(|e| format!("cannot create work dir: {e}"))?;
-    let prog = compile(cfg, p.language, &p.code, dir.path())
-        .await
-        .map_err(|log| format!("Reference code failed to compile:\n{log}"))?;
     let io = resolve_io(&task_io.io_mode, &task_io.input_file, &task_io.output_file, &p.code, p.language);
+    let prog = compile_with_opts(
+        cfg,
+        p.language,
+        &p.code,
+        dir.path(),
+        CompileOpts {
+            define_online_judge: !io.use_files,
+        },
+    )
+    .await
+    .map_err(|log| format!("Reference code failed to compile:\n{log}"))?;
 
     // Buoc 1: kiem tra code chuan tren sample.
     let sample_run = execute_case(

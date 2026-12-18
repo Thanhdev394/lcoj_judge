@@ -284,7 +284,8 @@ pub async fn task_hud(
             let tm: i64 = r.try_get::<Option<i64>, _>("tm").ok().flatten().unwrap_or(0);
             let sc: f64 = r.try_get::<Option<f64>, _>("sc").ok().flatten().unwrap_or(0.0);
             let w: f64 = r.try_get::<Option<f64>, _>("w").ok().flatten().unwrap_or(0.0);
-            if w > 0.0 && sc >= w - 1e-9 {
+            let full_sc = task.max_score * w / 100.0;
+            if full_sc > 0.0 && sc >= full_sc - 1e-6 {
                 match best_tm.get(&st) {
                     Some(&prev) if prev < tm => {}
                     Some(&prev) if prev == tm => {
@@ -321,12 +322,13 @@ pub async fn task_hud(
     for (i, &w) in weights.iter().enumerate() {
         let st_idx = (i + 1) as i64;
         let sc = max_sc.get(&st_idx).copied().unwrap_or(0.0);
+        let full_sc = task.max_score * w / 100.0;
         let my_fast = fastest_sid.get(&st_idx).map(|sid| {
             mine.iter().any(|m| m.id == *sid)
         }).unwrap_or(false);
         let state_s = if mine.is_empty() {
             "none"
-        } else if sc >= w - 1e-9 {
+        } else if full_sc > 0.0 && sc >= full_sc - 1e-6 {
             if my_fast {
                 "fastest"
             } else {
@@ -357,7 +359,7 @@ pub async fn task_hud(
         if let Some(bs) = best_sub {
             let row = sqlx::query(
                 "SELECT COUNT(*) AS done, \
-                        SUM(CASE WHEN score >= 1.0 THEN 1 ELSE 0 END) AS passed \
+                        SUM(CASE WHEN verdict = 'AC' THEN 1 ELSE 0 END) AS passed \
                  FROM submission_results WHERE submission_id=?",
             )
             .bind(bs.id)

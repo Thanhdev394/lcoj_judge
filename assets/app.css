@@ -69,7 +69,7 @@ tr.selected td { background: #e8f0fe; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #fff; background: #667085; }
 .badge.AC { background: var(--ok); }
 .badge.PARTIAL { background: var(--warn); }
-.badge.WA, .badge.TLE, .badge.MLE, .badge.RTE, .badge.CE, .badge.SE { background: var(--bad); }
+.badge.WA, .badge.TLE, .badge.MLE, .badge.RTE, .badge.OLE, .badge.CE, .badge.SE, .badge.JE { background: var(--bad); }
 .badge.PENDING, .badge.RUNNING { background: var(--purple); }
 
 .muted { color: var(--muted); }

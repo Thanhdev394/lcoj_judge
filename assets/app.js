@@ -302,11 +302,16 @@ const F1_STATE_COLOR = {
 
 const F1_VERDICT_CLASS = {
   AC: 'f1hud-v-ac',
+  PARTIAL: 'f1hud-v-pending',
   WA: 'f1hud-v-wa',
   TLE: 'f1hud-v-tle',
   MLE: 'f1hud-v-mle',
+  OLE: 'f1hud-v-mle',
   RE: 'f1hud-v-re',
+  RTE: 'f1hud-v-re',
   CE: 'f1hud-v-ce',
+  SE: 'f1hud-v-ce',
+  JE: 'f1hud-v-ce',
   PENDING: 'f1hud-v-pending',
   JUDGING: 'f1hud-v-pending',
   RUNNING: 'f1hud-v-pending',

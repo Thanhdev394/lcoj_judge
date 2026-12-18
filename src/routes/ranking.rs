@@ -149,7 +149,7 @@ pub async fn compute_board(
             let judged: Vec<&Submission> = base
                 .iter()
                 .copied()
-                .filter(|s| !is_pending(&s.status) && s.status != "SE")
+                .filter(|s| !is_pending(&s.status) && s.status != "SE" && s.status != "JE")
                 .collect();
             let mut cell = empty_cell();
             cell.tries = list.len() as i64;

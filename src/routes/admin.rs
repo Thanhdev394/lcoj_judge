@@ -229,9 +229,9 @@ pub async fn judge_status(State(state): State<Shared>, headers: HeaderMap) -> Ap
     let lan_ips: Vec<String> = crate::lan_ipv4s().iter().map(|ip| ip.to_string()).collect();
 
     let sandbox_desc = if cfg!(windows) {
-        "Win32 Job Objects (gioi han thoi gian, bo nho, IO)".to_string()
+        "Win32 Job Objects (CPU micro-giay, RAM tien trinh + job, chong WER, OLE truc tiep)".to_string()
     } else {
-        "rlimit (RLIMIT_CPU, RLIMIT_AS, RLIMIT_FSIZE)".to_string()
+        "Linux setrlimit (CPU, AS headroom, stack 512MB, FSIZE) + /proc RSS/CPU/OLE monitor".to_string()
     };
 
     Ok(Json(json!({
@@ -288,6 +288,7 @@ pub async fn judge_workers(
         .judge
         .workers
         .store(w as usize, std::sync::atomic::Ordering::SeqCst);
+    state.judge.notify_workers();
     Ok(Json(json!({ "workers": w })))
 }
 
@@ -327,22 +328,28 @@ async fn selftest_one(cfg: &Config, lang: crate::judge::Lang, src: &str) -> Valu
             return json!({ "ok": false, "stage": "run", "compile_ms": compile_ms, "message": e });
         }
     };
+    let run_ok = run.verdict == crate::sandbox::RunVerdict::Ok;
     let check = crate::judge::checker::check(
         crate::judge::checker::CheckerKind::Token,
         1e-6,
         b"3\n",
         &run.output,
     );
+    let msg = if !run_ok {
+        format!("verdict={}: {}", crate::judge::verdict_code(run.verdict), run.diagnostic)
+    } else {
+        check.as_ref().err().cloned().unwrap_or_default()
+    };
     json!({
-        "ok": check.is_ok(),
+        "ok": run_ok && check.is_ok(),
         "compile_ms": compile_ms,
         "run_ms": run_ms,
         "verdict": crate::judge::verdict_code(run.verdict),
-        "message": check.err().unwrap_or_default(),
+        "message": msg,
     })
 }
 
-/// POST /api/admin/judge/selftest - bien dich + chay A+B qua dung pipeline sandbox.
+/// POST /api/admin/judge/selftest - bien dich + chay A+B qua dung pipeline sandbox + kiem tra bo cham.
 pub async fn judge_selftest(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
     const CPP_SRC: &str = "#include <iostream>\nint main(){long long a,b;if(!(std::cin>>a>>b))return 0;std::cout<<a+b<<'\\n';}\n";
@@ -350,8 +357,22 @@ pub async fn judge_selftest(State(state): State<Shared>, headers: HeaderMap) -> 
     let cfg = state.cfg.clone();
     let cpp = selftest_one(&cfg, crate::judge::Lang::Cpp, CPP_SRC).await;
     let python = selftest_one(&cfg, crate::judge::Lang::Python, PY_SRC).await;
-    let ok = cpp["ok"] == true && python["ok"] == true;
-    Ok(Json(json!({ "ok": ok, "cpp": cpp, "python": python })))
+    let float_ok = crate::judge::checker::float_check(b"1.0", b"2.0", 0.5).is_err()
+        && crate::judge::checker::float_check(b"3.1415926", b"3.1415927", 1e-6).is_ok();
+    let bom_ok = crate::judge::checker::token_check(b"\xef\xbb\xbf3\n", b"3\n").is_ok();
+    let lines_ok = crate::judge::checker::lines_check(b"a  b\nc\n", b"a  b \r\nc\n\n").is_ok()
+        && crate::judge::checker::lines_check(b"a  b\n", b"a b\n").is_err();
+    let ok = cpp["ok"] == true && python["ok"] == true && float_ok && bom_ok && lines_ok;
+    Ok(Json(json!({
+        "ok": ok,
+        "cpp": cpp,
+        "python": python,
+        "accuracy_checks": {
+            "float_icpc": float_ok,
+            "utf8_bom": bom_ok,
+            "lines_strict": lines_ok,
+        }
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -462,6 +483,8 @@ pub async fn save_task(
     let checker_lang = match req.checker_mode.as_deref() {
         None => None,
         Some("cpp") => Some("cpp".to_string()),
+        Some("lines") => Some("lines".to_string()),
+        Some("icase") => Some("icase".to_string()),
         Some("diff") | Some("") => Some("diff".to_string()),
         Some(other) => return Err(ApiError::bad(format!("unknown checker mode: {other}"))),
     };
@@ -1103,7 +1126,7 @@ pub async fn testgen(
         io_mode: task.io_mode.clone(),
         input_file: task.input_file.clone(),
         output_file: task.output_file.clone(),
-        checker: CheckerKind::parse(&task.checker),
+        checker: CheckerKind::resolve(&task.checker_lang, &task.checker),
         float_eps: task.float_eps,
     };
     // Che do chia Subtask (VOI/HSG): moi hang rieng gioi han + ty trong; luu gom theo subtask.
@@ -1802,31 +1825,45 @@ pub async fn list_submissions(State(state): State<Shared>, headers: HeaderMap) -
 
 pub async fn rejudge(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
-    let r = sqlx::query("UPDATE submissions SET status='PENDING', score=0, progress_done=0 WHERE id=?")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
-    if r.rows_affected() == 0 {
+    let meta: Option<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT user_id, task_id, progress_total FROM submissions WHERE id=?",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((user_id, task_id, total)) = meta else {
         return Err(ApiError::not_found("submission not found"));
-    }
+    };
+    sqlx::query(
+        "UPDATE submissions SET status='PENDING', score=0, progress_done=0, time_ms=0, memory_kb=0, compile_log=NULL, judged_at=NULL WHERE id=?",
+    )
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    crate::judge::broadcast(&state, id, user_id, task_id, "PENDING", 0.0, 0, total).await;
     let _ = state.queue.send(id);
     Ok(Json(json!({ "queued": 1 })))
 }
 
 pub async fn rejudge_task(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
-    let ids: Vec<(i64,)> = sqlx::query_as("SELECT id FROM submissions WHERE task_id=? ORDER BY id")
-        .bind(id)
-        .fetch_all(&state.pool)
-        .await?;
-    sqlx::query("UPDATE submissions SET status='PENDING', score=0, progress_done=0 WHERE task_id=?")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
-    for (sid,) in &ids {
+    let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT id, user_id, progress_total FROM submissions WHERE task_id=? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?;
+    sqlx::query(
+        "UPDATE submissions SET status='PENDING', score=0, progress_done=0, time_ms=0, memory_kb=0, compile_log=NULL, judged_at=NULL WHERE task_id=?",
+    )
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    for (sid, uid, total) in &rows {
+        crate::judge::broadcast(&state, *sid, *uid, id, "PENDING", 0.0, 0, *total).await;
         let _ = state.queue.send(*sid);
     }
-    Ok(Json(json!({ "queued": ids.len() })))
+    Ok(Json(json!({ "queued": rows.len() })))
 }
 
 // ---------------------------------------------------------------------------

@@ -97,7 +97,7 @@
       </div>
       <div class="row">
         <label>Chế độ chấm bài
-          <select id="t_mode"><option value="diff">Diff</option><option value="cpp">Custom Checker C++</option></select>
+          <select id="t_mode"><option value="diff">Diff (Token / Float)</option><option value="lines">Lines (giữ dòng &amp; khoảng trắng)</option><option value="icase">Ignore Case (YES/NO)</option><option value="cpp">Custom Checker C++</option></select>
         </label>
         <span id="t_tpl_bar" class="hidden">
           <button type="button" class="secondary" data-tpl="eps">Mẫu: sai số 1e-6</button>
@@ -579,7 +579,7 @@ function taskAction(a, id) {
     $('t_score').value = t.max_score; $('t_io').value = t.io_mode; $('t_in').value = t.input_file; $('t_out').value = t.output_file;
     $('t_scoring').value = (t.scoring_mode === 'subtask') ? 'subtask' : 'test';
     $('t_checker').value = t.checker; $('t_eps').value = t.float_eps; $('t_pos').value = t.position; $('t_stmt').value = t.statement_text || '';
-    $('t_mode').value = (t.checker_lang === 'cpp') ? 'cpp' : 'diff';
+    $('t_mode').value = ['diff', 'lines', 'icase', 'cpp'].includes(t.checker_lang) ? t.checker_lang : 'diff';
     $('t_ccheck').value = t.checker_code || '';
     $('t_ccheck_wrap').classList.toggle('hidden', $('t_mode').value !== 'cpp');
     $('t_tpl_bar').classList.toggle('hidden', $('t_mode').value !== 'cpp');
