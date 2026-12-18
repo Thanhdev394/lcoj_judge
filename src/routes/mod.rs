@@ -24,6 +24,7 @@ const INDEX_HTML: &str = include_str!("../../assets/index.html");
 const RANKING_HTML: &str = include_str!("../../assets/ranking.html");
 const ADMIN_HTML: &str = include_str!("../../assets/admin.html");
 const PROCTOR_HTML: &str = include_str!("../../assets/proctor.html");
+pub(crate) const PORTAL_HTML: &str = include_str!("../../portal/index.html");
 const APP_CSS: &str = include_str!("../../assets/app.css");
 const APP_JS: &str = include_str!("../../assets/app.js");
 const LOGO_SVG: &str = include_str!("../../assets/logo.svg");
@@ -37,6 +38,7 @@ fn asset(path: &str) -> Option<&'static str> {
         "ranking.html" => Some(RANKING_HTML),
         "admin.html" => Some(ADMIN_HTML),
         "proctor.html" => Some(PROCTOR_HTML),
+        "portal.html" => Some(PORTAL_HTML),
         "app.css" => Some(APP_CSS),
         "app.js" => Some(APP_JS),
         "logo.svg" => Some(LOGO_SVG),
@@ -138,6 +140,7 @@ async fn static_handler(uri: Uri) -> Response {
         "ranking" => "ranking.html",
         "admin" => "admin.html",
         "proctor" => "proctor.html",
+        "portal" => "portal.html",
         other => other,
     };
     match asset(path) {
@@ -155,10 +158,13 @@ pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/version", get(version))
-        // Xac thuc
+        // Xac thuc & tu quan ly tai khoan
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/api/me", get(auth::me))
+        .route("/api/me/password", post(auth::change_my_password))
+        .route("/api/me/profile", put(auth::update_my_profile))
+        .route("/api/schools", get(auth::list_public_schools))
         // Thi sinh
         .route("/api/contest", get(contest::current))
         .route("/api/tasks", get(contest::list_tasks))
@@ -208,10 +214,11 @@ pub fn router(state: Shared) -> Router {
         .route("/api/schools/:id/logo", get(admin::school_logo))
         .route("/api/admin/tickets.pdf", get(admin::tickets_pdf))
         .route("/api/admin/export.csv", get(admin::export_csv))
-        // Che do Offline / Online + Cloudflare Named Tunnel + sao luu du lieu.
+        // Che do Offline / Online + Cloudflare Named Tunnel + Cong Firebase + sao luu du lieu.
         .route("/api/admin/tunnel", get(admin::tunnel_status))
         .route("/api/admin/tunnel/mode", post(admin::tunnel_set_mode))
         .route("/api/admin/tunnel/config", post(admin::tunnel_config))
+        .route("/api/admin/tunnel/portal.html", get(admin::download_portal_html))
         .route("/api/admin/backup/download", get(admin::backup_download))
         .route("/api/runtime", get(admin::runtime))
         .fallback(static_handler)

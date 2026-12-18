@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCOJ-Judge - Cổng vào phòng thi</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --line: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --ok: #16a34a;
+    --ok-bg: #dcfce7;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --bad: #dc2626;
+    --bad-bg: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    background: radial-gradient(circle at top, #e0ecff 0%, var(--bg) 52%);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    width: 100%;
+    max-width: 460px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 28px 26px;
+    box-shadow: 0 14px 40px rgba(15, 23, 42, 0.08);
+    text-align: center;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: .4px;
+    color: var(--primary);
+    background: #eff6ff;
+    padding: 5px 12px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    line-height: 1.3;
+  }
+  .room-tag {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 18px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-bottom: 14px;
+  }
+  .status-pill .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-wait { background: var(--warn-bg); color: var(--warn); }
+  .status-open { background: var(--ok-bg); color: var(--ok); }
+  .status-err  { background: var(--bad-bg); color: var(--bad); }
+  .status-wait .dot, .status-open .dot {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .45; transform: scale(0.85); }
+  }
+  .desc {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+    margin: 0 0 20px;
+  }
+  .btn {
+    display: inline-block;
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: 10px;
+    border: 0;
+    background: var(--primary);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background .15s ease;
+  }
+  .btn:hover { background: var(--primary-hover); }
+  .btn.hidden { display: none; }
+  .meta {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .meta code {
+    background: #f1f5f9;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #334155;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">LCOJ-JUDGE · CỔNG PHÒNG THI CỐ ĐỊNH</div>
+    <h1 id="title">Đang kết nối phòng thi...</h1>
+    <div class="room-tag" id="roomLabel"></div>
+    <div class="status-pill status-wait" id="pill"><span class="dot"></span><span id="pillText">Đang kiểm tra trạng thái máy chấm</span></div>
+    <p class="desc" id="desc">Hệ thống tự động kiểm tra mỗi 3 giây. Bạn không cần tải lại trang.</p>
+    <a class="btn hidden" id="enterBtn" href="#">Vào phòng thi ngay</a>
+    <div class="meta" id="meta"></div>
+  </div>
+
+<script>
+(function () {
+  const qs = new URLSearchParams(location.search);
+  const fbRaw = (qs.get('fb') || '').trim().replace(/\/+$/, '');
+  const room = (qs.get('room') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const autoRedirect = qs.get('stay') !== '1';
+  const STALE_SECS = 35;
+
+  const titleEl = document.getElementById('title');
+  const roomEl = document.getElementById('roomLabel');
+  const pillEl = document.getElementById('pill');
+  const pillText = document.getElementById('pillText');
+  const descEl = document.getElementById('desc');
+  const btnEl = document.getElementById('enterBtn');
+  const metaEl = document.getElementById('meta');
+
+  function setState(kind, pill, heading, desc, targetUrl) {
+    pillEl.className = 'status-pill ' + kind;
+    pillText.textContent = pill;
+    titleEl.textContent = heading;
+    descEl.textContent = desc;
+    if (targetUrl) {
+      btnEl.href = targetUrl;
+      btnEl.classList.remove('hidden');
+    } else {
+      btnEl.classList.add('hidden');
+    }
+  }
+
+  function isSafeHttps(u) {
+    try {
+      const parsed = new URL(u);
+      return parsed.protocol === 'https:' || (parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  if (!fbRaw || !room || !isSafeHttps(fbRaw)) {
+    setState(
+      'status-err',
+      'Thiếu tham số phòng thi',
+      'Đường link phòng thi chưa đầy đủ',
+      'Vui lòng mở đúng đường link do giáo viên cung cấp (có chứa tham số ?fb=...&room=...).',
+      ''
+    );
+    metaEl.innerHTML = 'Ví dụ: <code>?fb=https://ten-du-an.firebasedatabase.app&amp;room=hsg_thcs_2026</code>';
+    return;
+  }
+
+  roomEl.textContent = 'Mã phòng: ' + room;
+  const endpoint = fbRaw + '/rooms/' + encodeURIComponent(room) + '/portal.json';
+  let redirected = false;
+
+  async function check() {
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const nowSec = Math.floor(Date.now() / 1000);
+      const updated = data && typeof data.updated_at === 'number' ? data.updated_at : 0;
+      const age = nowSec - updated;
+      const url = data && typeof data.url === 'string' ? data.url.trim() : '';
+      const isLive = !!(data && data.online === true && isSafeHttps(url) && age <= STALE_SECS);
+
+      if (isLive) {
+        setState(
+          'status-open',
+          'Phòng thi đang mở',
+          'Đang chuyển vào phòng thi...',
+          autoRedirect
+            ? 'Máy chấm của giáo viên đang hoạt động. Tự động chuyển hướng sau 1 giây...'
+            : 'Máy chấm đang hoạt động. Bấm nút bên dưới để vào phòng thi.',
+          url
+        );
+        metaEl.textContent = 'Địa chỉ hiện tại: ' + url;
+        if (autoRedirect && !redirected) {
+          redirected = true;
+          setTimeout(() => { location.replace(url); }, 800);
+        }
+      } else {
+        setState(
+          'status-wait',
+          'Phòng thi đang đóng',
+          'Giáo viên chưa mở máy chấm',
+          'Khi giáo viên mở máy chấm ở chế độ Online, trang này sẽ tự động đưa bạn vào phòng thi ngay lập tức.',
+          ''
+        );
+        metaEl.textContent = updated > 0
+          ? 'Lần hoạt động gần nhất: ' + new Date(updated * 1000).toLocaleString('vi-VN')
+          : 'Đang chờ tín hiệu từ máy chấm...';
+      }
+    } catch (err) {
+      setState(
+        'status-err',
+        'Không đọc được trạng thái',
+        'Chưa thể kết nối tới cổng đồng bộ',
+        'Kiểm tra kết nối Internet hoặc Firebase Rules (nhánh rooms/' + room + '/portal cần cho phép đọc).',
+        ''
+      );
+      metaEl.textContent = String(err && err.message ? err.message : err);
+    }
+  }
+
+  check();
+  setInterval(check, 3000);
+})();
+</script>
+</body>
+</html>

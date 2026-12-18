@@ -62,6 +62,7 @@ mod tests {
             freeze_minutes: 0,
             is_frozen: 0,
             freeze_at: None,
+            allow_student_profile_edit: 0,
         };
         let cell = BoardCell {
             state: "ac".into(),

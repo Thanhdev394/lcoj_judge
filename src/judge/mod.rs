@@ -681,6 +681,7 @@ int main(){ freopen("BAI1.INP","r",stdin); freopen("BAI1.OUT","w",stdout); retur
             freeze_minutes: 60,
             is_frozen: 0,
             freeze_at: None,
+            allow_student_profile_edit: 0,
         };
         // Auto: boundary = end - freeze_minutes*60.
         assert_eq!(freeze_boundary(&base), Some(7000 - 3600));

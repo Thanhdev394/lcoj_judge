@@ -103,6 +103,7 @@ async fn ensure_columns(pool: &SqlitePool) -> anyhow::Result<()> {
         ("testcases", "subtask_weight", "ALTER TABLE testcases ADD COLUMN subtask_weight REAL NOT NULL DEFAULT 0"),
         ("tasks", "samples_json", "ALTER TABLE tasks ADD COLUMN samples_json TEXT NOT NULL DEFAULT ''"),
         ("tasks", "constraints_text", "ALTER TABLE tasks ADD COLUMN constraints_text TEXT NOT NULL DEFAULT ''"),
+        ("contests", "allow_student_profile_edit", "ALTER TABLE contests ADD COLUMN allow_student_profile_edit INTEGER NOT NULL DEFAULT 0"),
     ];
     for (table, column, alter) in wanted {
         let pragma = format!("PRAGMA table_info({table})");
@@ -131,13 +132,13 @@ async fn seed(pool: &SqlitePool) -> anyhow::Result<()> {
         .await?;
         println!("[db] da tao tai khoan quan tri mac dinh: admin / admin123 (hay doi mat khau)");
     }
-    // Seed 2 don vi (truong) mac dinh neu danh muc con trong.
+    // Seed 2 don vi (truong) mac dinh 100% offline (khong goi link anh ngoai Internet).
     let (schools,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM schools").fetch_one(pool).await?;
     if schools == 0 {
         sqlx::query(
             "INSERT OR IGNORE INTO schools (name, logo_url, created_at) VALUES \
-             ('Trường THPT Lào Cai', 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTPmqElv88bBMI8u6uhcaGwlJwEuUB-foxhwp19iOYsv7y4SYfB2DVeokTj&s=10', datetime('now')), \
-             ('Trường THCS Lê Quý Đôn', 'https://scontent.fhan14-5.fna.fbcdn.net/v/t39.30808-6/517377566_751244680981255_3641728068257784246_n.jpg?stp=dst-jpg_tt6&cstp=mx749x748&ctp=s749x748&_nc_cat=102&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=6ee11a&_nc_eui2=AeHjA90dwEDRAwWrIwwnX79BqXMM_IOKiwqpcwz8g4qLCv5XdycghGKLrBD1zEUANJdGzm0Rg4b2CSWu-1UkM_SI&_nc_ohc=9rG0D2MrP-IQ7kNvwHVfLlJ&_nc_oc=AdpjJpjwjwHBD2tfZus0zY_PjMnQ2Xxap2ZEVqxgiLC7Un56-pzupkBau4hK9b9M0ng&_nc_zt=23&_nc_ht=scontent.fhan14-5.fna&_nc_gid=V_rXDXzohxDa3jVOlbLwYw&_nc_ss=7b3a8&oh=00_AQW_8Gr34yDo-uUQg2H4mxKr53ftpmoFSha9zRLxQFdKyA&oe=6B240A65', datetime('now'))",
+             ('Trường THPT Lào Cai', '/logo.svg', datetime('now')), \
+             ('Trường THCS Lê Quý Đôn', '', datetime('now'))",
         )
         .execute(pool)
         .await?;

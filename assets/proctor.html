@@ -8,50 +8,113 @@
 </head>
 <body>
 <div class="topbar">
-  <span class="brand">LCOJ-Judge | Giám thị</span>
+  <span class="brand"><img class="brand-logo" src="/logo.svg" alt=""><span>LCOJ-Judge | Giám thị</span></span>
   <span class="spacer"></span>
   <a href="/admin">Trang giáo viên</a>
   <a href="/ranking" target="_blank">Bảng điểm</a>
+  <button type="button" id="themeBtn" class="top-pill" onclick="lcojToggleTheme()">Chế độ Tối</button>
   <a href="#" onclick="doLogout(); return false;">Đăng xuất</a>
 </div>
 <div id="login"></div>
 <div id="main" class="wrap hidden">
+  <div class="summary-strip">
+    <div class="kpi-card kpi-ok">
+      <span class="kpi-label">Máy đang Online</span>
+      <span class="kpi-val" id="kpiOn">0</span>
+      <span class="kpi-sub" id="summary">0 online / 0 máy</span>
+    </div>
+    <div class="kpi-card kpi-bad">
+      <span class="kpi-label">Máy Offline / Mất tín hiệu</span>
+      <span class="kpi-val" id="kpiOff">0</span>
+      <span class="kpi-sub">Quá thời gian heartbeat (5s)</span>
+    </div>
+    <div class="kpi-card kpi-warn">
+      <span class="kpi-label">Tổng lượt cảnh báo</span>
+      <span class="kpi-val" id="kpiAlerts">0</span>
+      <span class="kpi-sub">Chuyển tab / rời cửa sổ / dán</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Dung lượng ảnh bằng chứng</span>
+      <span class="kpi-val" style="font-size:18px" id="storage">0 B</span>
+      <div class="bar" style="margin-top:6px"><span id="storageBar" style="width:0%"></span></div>
+    </div>
+  </div>
+
   <div class="card">
-    <div class="row tight">
-      <h2 style="margin:0">Lưới máy thi</h2>
-      <span id="summary" class="muted"></span>
+    <div class="card-head">
+      <h2>Lưới máy thi</h2>
+      <div class="filter-bar" style="margin:0">
+        <input id="mSearch" placeholder="Tìm SBD, họ tên hoặc IP..." style="width:220px">
+        <button type="button" class="filter-pill active" data-f="all">Tất cả</button>
+        <button type="button" class="filter-pill" data-f="offline">Đang Offline</button>
+        <button type="button" class="filter-pill" data-f="alerts">Có cảnh báo</button>
+      </div>
     </div>
     <div class="machines" id="machines"></div>
-    <p class="muted">Máy được coi là Offline khi quá vài giây không gửi heartbeat (mỗi 5 giây). Dung lượng ảnh bằng chứng:
-      <span id="storage"></span></p>
-    <div class="bar"><span id="storageBar" style="width:0%"></span></div>
   </div>
+
   <div class="card">
-    <h2>Ảnh bằng chứng và cảnh báo vi phạm</h2>
+    <div class="card-head">
+      <h2>Ảnh bằng chứng và cảnh báo vi phạm</h2>
+      <span class="muted" style="font-size:12.5px">Bấm vào ảnh để phóng to toàn màn hình</span>
+    </div>
     <div class="evidence" id="events"></div>
   </div>
 </div>
 <script src="/app.js"></script>
 <script>
-async function refreshMachines() {
-  const d = await api('/api/admin/proctor/status');
-  const on = d.machines.filter(m => m.online).length;
-  document.getElementById('summary').textContent = on + ' online / ' + d.machines.length + ' máy';
-  document.getElementById('machines').innerHTML = d.machines.map(m =>
+let machinesCache = [], activeFilter = 'all';
+
+function renderMachines() {
+  const q = (document.getElementById('mSearch').value || '').trim().toLowerCase();
+  const list = machinesCache.filter(m => {
+    if (activeFilter === 'offline' && m.online) return false;
+    if (activeFilter === 'alerts' && !(m.alerts > 0)) return false;
+    if (q) {
+      const hay = ((m.username || '') + ' ' + (m.full_name || '') + ' ' + (m.client_ip || '')).toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  document.getElementById('machines').innerHTML = list.map(m =>
     '<div class="machine ' + (m.online ? 'online' : 'offline') + '">' +
     '<div class="sbd">' + esc(m.username) + '</div><div>' + esc(m.full_name) + '</div>' +
-    '<div class="muted">' + esc(m.client_ip || '-') + '</div>' +
+    '<div class="muted" style="font-size:12px">' + esc(m.client_ip || '-') + '</div>' +
     '<div class="st">' + (m.online ? 'ONLINE' : 'OFFLINE') + (m.age_sec !== null ? ' (' + m.age_sec + ' s)' : '') + '</div>' +
-    '<div>Cảnh báo: <b>' + m.alerts + '</b></div></div>').join('') || '<p class="muted">Chưa có thí sinh.</p>';
-  document.getElementById('storage').textContent = fmtBytes(d.storage_bytes) + ' / ' + fmtBytes(d.storage_limit);
-  document.getElementById('storageBar').style.width = Math.min(100, 100 * d.storage_bytes / d.storage_limit) + '%';
+    '<div style="margin-top:4px;font-size:12.5px">Cảnh báo: <b class="' + (m.alerts > 0 ? 'err' : '') + '">' + m.alerts + '</b></div></div>'
+  ).join('') || '<p class="muted">Không có máy nào khớp bộ lọc.</p>';
 }
+
+document.getElementById('mSearch').oninput = renderMachines;
+document.querySelectorAll('.filter-pill').forEach(b => {
+  b.onclick = () => {
+    activeFilter = b.dataset.f;
+    document.querySelectorAll('.filter-pill').forEach(x => x.classList.toggle('active', x === b));
+    renderMachines();
+  };
+});
+
+async function refreshMachines() {
+  const d = await api('/api/admin/proctor/status');
+  machinesCache = d.machines || [];
+  const on = machinesCache.filter(m => m.online).length;
+  const off = machinesCache.length - on;
+  const totalAlerts = machinesCache.reduce((acc, m) => acc + (Number(m.alerts) || 0), 0);
+  document.getElementById('kpiOn').textContent = String(on);
+  document.getElementById('kpiOff').textContent = String(off);
+  document.getElementById('kpiAlerts').textContent = String(totalAlerts);
+  document.getElementById('summary').textContent = on + ' online / ' + machinesCache.length + ' máy';
+  document.getElementById('storage').textContent = fmtBytes(d.storage_bytes) + ' / ' + fmtBytes(d.storage_limit);
+  document.getElementById('storageBar').style.width = Math.min(100, 100 * d.storage_bytes / Math.max(1, d.storage_limit)) + '%';
+  renderMachines();
+}
+
 async function refreshEvents() {
   const ev = await api('/api/admin/proctor/events?limit=60');
   document.getElementById('events').innerHTML = ev.map(e =>
     '<figure>' + (e.image_size > 0
       ? '<img loading="lazy" data-full="/api/admin/proctor/events/' + e.id + '/image" src="/api/admin/proctor/events/' + e.id + '/image" alt="evidence">'
-      : '<div class="muted" style="height:150px;display:flex;align-items:center;justify-content:center;background:#e7ebf3;border-radius:4px">Không có ảnh</div>') +
+      : '<div class="muted" style="height:150px;display:flex;align-items:center;justify-content:center;background:var(--surface-3);border-radius:6px">Không có ảnh</div>') +
     '<figcaption><b>' + esc(e.username) + '</b> - ' + esc(e.full_name) + '<br>' + esc(e.note) + '<br><span class="muted">' + fmtDate(e.created_ts) + ' | ' + esc(e.client_ip) + '</span></figcaption></figure>'
   ).join('') || '<p class="muted">Chưa có cảnh báo nào.</p>';
   document.querySelectorAll('#events img').forEach(img => img.onclick = () => {
@@ -62,6 +125,7 @@ async function refreshEvents() {
     document.body.appendChild(m);
   });
 }
+
 requireLogin(document.getElementById('login'), 'admin', () => {
   document.getElementById('main').classList.remove('hidden');
   refreshMachines().catch(() => {}); refreshEvents().catch(() => {});

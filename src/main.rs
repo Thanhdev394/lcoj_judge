@@ -140,9 +140,11 @@ pub struct AppState {
     /// Hang doi id bai nop can cham.
     pub queue: mpsc::UnboundedSender<i64>,
     pub sessions: Mutex<HashMap<String, routes::auth::SessionInfo>>,
+    /// Theo doi so lan dang nhap that bai (chong do mat khau brute-force khi mo Online).
+    pub login_attempts: Mutex<HashMap<String, Vec<std::time::Instant>>>,
     /// Thong ke may cham (worker, queue, tong da cham) cho tab Admin.
     pub judge: judge::JudgeState,
-    /// Trang thai che do Offline / Online + cloudflared.exe (doi hot qua admin).
+    /// Trang thai che do Offline / Online + cloudflared.exe + Firebase Portal (doi hot qua admin).
     pub tunnel: tunnel::TunnelShared,
 }
 
@@ -166,17 +168,21 @@ async fn main() -> anyhow::Result<()> {
 
     let (events, _) = broadcast::channel::<String>(1024);
     let (queue, queue_rx) = mpsc::unbounded_channel::<i64>();
-    let tunnel_state: tunnel::TunnelShared = Arc::new(Mutex::new(tunnel::TunnelState::new(
-        &cfg.mode,
-        &cfg.tunnel_token,
-        &cfg.public_url,
-    )));
+    let tunnel_state: tunnel::TunnelShared = Arc::new(Mutex::new(
+        tunnel::TunnelState::new(&cfg.mode, &cfg.tunnel_token, &cfg.public_url).with_firebase(
+            &cfg.firebase_url,
+            &cfg.firebase_room,
+            &cfg.firebase_secret,
+            &cfg.portal_base_url,
+        ),
+    ));
     let state: Shared = Arc::new(AppState {
         pool,
         cfg: cfg.clone(),
         events,
         queue,
         sessions: Mutex::new(HashMap::new()),
+        login_attempts: Mutex::new(HashMap::new()),
         judge: judge::JudgeState::new(cfg.judge.parallel.max(1)),
         tunnel: tunnel_state,
     });
@@ -211,6 +217,13 @@ async fn main() -> anyhow::Result<()> {
     if !no_browser {
         open_default_browser(&format!("http://127.0.0.1:{}", addr.port()));
     }
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
+    let shutdown_tunnel = state.tunnel.clone();
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            println!("[server] dang dung may chu va ngat ket noi tunnel...");
+            tunnel::stop(&shutdown_tunnel).await;
+        })
+        .await?;
     Ok(())
 }

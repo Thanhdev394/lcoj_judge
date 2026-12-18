@@ -24,6 +24,18 @@ pub struct Config {
     /// Gioi han so giay toi thieu giua hai lan nop bai cung mot thi sinh (che do online).
     #[serde(default = "default_cooldown")]
     pub submit_cooldown_secs: u64,
+    /// URL Firebase Realtime Database de dong bo cong vao co dinh (GitHub Pages Portal).
+    #[serde(default)]
+    pub firebase_url: String,
+    /// Ma phong thi tren Firebase RTDB (vd: hsg_thcs_2026).
+    #[serde(default)]
+    pub firebase_room: String,
+    /// Khoa bi mat/token ghi vao Firebase RTDB (chi luu cuc bo trong lcoj.toml, KHONG dua len URL).
+    #[serde(default)]
+    pub firebase_secret: String,
+    /// Dia chi trang tinh GitHub Pages Portal (vd: https://dttlc1.github.io/lcoj/).
+    #[serde(default)]
+    pub portal_base_url: String,
 }
 
 fn default_mode() -> String {
@@ -167,6 +179,11 @@ tunnel_token = \"{tunnel_token}\"
 public_url = \"{public_url}\"
 # Gioi han so giay giua hai lan nop bai (chi ap dung o che do online).
 submit_cooldown_secs = {submit_cooldown_secs}
+# Cong vao co dinh qua GitHub Pages + Firebase Realtime Database (tuy chon, khong can mua ten mien).
+firebase_url = \"{firebase_url}\"
+firebase_room = \"{firebase_room}\"
+firebase_secret = \"{firebase_secret}\"
+portal_base_url = \"{portal_base_url}\"
 [server]
 bind = \"{bind}\"
 port = {port}
@@ -211,6 +228,10 @@ offline_after_sec = {offline_after_sec}
         tunnel_token = d.tunnel_token,
         public_url = d.public_url,
         submit_cooldown_secs = if d.submit_cooldown_secs == 0 { default_cooldown() } else { d.submit_cooldown_secs },
+        firebase_url = d.firebase_url,
+        firebase_room = d.firebase_room,
+        firebase_secret = d.firebase_secret,
+        portal_base_url = d.portal_base_url,
     )
 }
 
@@ -267,6 +288,18 @@ pub fn load() -> anyhow::Result<Config> {
     }
     if let Ok(v) = std::env::var("LCOJ_SUBMIT_COOLDOWN_SECS") {
         cfg.submit_cooldown_secs = v.parse()?;
+    }
+    if let Ok(v) = std::env::var("LCOJ_FIREBASE_URL") {
+        cfg.firebase_url = v;
+    }
+    if let Ok(v) = std::env::var("LCOJ_FIREBASE_ROOM") {
+        cfg.firebase_room = v;
+    }
+    if let Ok(v) = std::env::var("LCOJ_FIREBASE_SECRET") {
+        cfg.firebase_secret = v;
+    }
+    if let Ok(v) = std::env::var("LCOJ_PORTAL_BASE_URL") {
+        cfg.portal_base_url = v;
     }
     cfg.mode = cfg.mode.trim().to_lowercase();
     if cfg.mode != "offline" && cfg.mode != "online" {

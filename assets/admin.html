@@ -8,33 +8,55 @@
 </head>
 <body>
 <div class="topbar">
-  <span class="brand">LCOJ-Judge | Giáo viên</span>
+  <span class="brand"><img class="brand-logo" src="/logo.svg" alt=""><span>LCOJ-Judge | Giáo viên</span></span>
   <span class="spacer"></span>
   <a href="/">Cổng thí sinh</a>
   <a href="/ranking" target="_blank">Bảng điểm</a>
   <a href="/proctor" target="_blank">Giám thị</a>
+  <button type="button" id="themeBtn" class="top-pill" onclick="lcojToggleTheme()">Chế độ Tối</button>
   <a href="#" onclick="doLogout(); return false;">Đăng xuất</a>
 </div>
 <div id="login"></div>
 
 <div id="main" class="wrap hidden">
-  <div class="card">
-    <div class="row">
-      <label>Kỳ thi đang quản lý <select id="contestSel"></select></label>
+  <div id="secBanner" class="security-banner hidden">
+    <span>Cảnh báo bảo mật: Tài khoản <code>admin</code> đang dùng mật khẩu mặc định <code>admin123</code>. Hãy đổi mật khẩu trước khi mở chế độ Online!</span>
+    <button type="button" id="secJumpPwd" class="danger">Đổi mật khẩu ngay</button>
+  </div>
+
+  <div class="readiness-bar">
+    <div class="row tight" style="margin:0">
+      <label style="flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--text)">
+        <b>Kỳ thi:</b>
+        <select id="contestSel"></select>
+      </label>
       <span id="globalMsg"></span>
     </div>
+    <div class="readiness-pills">
+      <span id="rdMode" class="pill">Chế độ: ...</span>
+      <span id="rdCompiler" class="pill">Trình biên dịch: ...</span>
+      <span id="rdQueue" class="pill">Hàng đợi: 0</span>
+    </div>
   </div>
-  <div class="tabs" id="tabs">
-    <button data-tab="contest" class="active">Kỳ thi</button>
-    <button data-tab="tasks">Bài thi</button>
-    <button data-tab="testcases">Quản lý test</button>
-    <button data-tab="testgen">Tự sinh test</button>
-    <button data-tab="users">Thí sinh</button>
-    <button data-tab="schools">Đơn vị (Trường)</button>
-    <button data-tab="export">Xuất kết quả</button>
-    <button data-tab="subs">Bài nộp</button>
-    <button data-tab="judge">Máy chấm (Judge)</button>
-  </div>
+
+  <div class="admin-shell">
+    <aside class="admin-sidebar">
+      <div class="tabs" id="tabs">
+        <div class="tab-group-title">1. Chuẩn bị kỳ thi</div>
+        <button data-tab="contest" class="active">Kỳ thi</button>
+        <button data-tab="schools">Đơn vị (Trường)</button>
+        <button data-tab="users">Thí sinh</button>
+        <div class="tab-group-title">2. Đề &amp; Bộ test</div>
+        <button data-tab="tasks">Bài thi</button>
+        <button data-tab="testcases">Quản lý test</button>
+        <button data-tab="testgen">Tự sinh test</button>
+        <div class="tab-group-title">3. Vận hành &amp; Tổng kết</div>
+        <button data-tab="subs">Bài nộp</button>
+        <button data-tab="export">Xuất kết quả</button>
+        <button data-tab="judge">Máy chấm (Judge)</button>
+      </div>
+    </aside>
+    <div class="admin-content">
 
   <!-- KY THI -->
   <section id="tab-contest">
@@ -48,9 +70,15 @@
         <label>Địa chỉ ảnh logo trường <input id="c_logo" size="30" placeholder="/logo.svg hoặc URL"></label>
       </div>
       <div class="row">
-        <label class="row" style="flex-direction:row; align-items:center; gap:6px; font-size:14px; color:var(--text)">
+        <label class="row tight" style="flex-direction:row; align-items:center; gap:8px; font-size:13.5px; color:var(--text); margin:0">
           <input type="checkbox" id="c_webcam" style="width:auto">
           Yêu cầu giám sát Webcam (thí sinh sẽ bị xin quyền camera khi vào làm bài)
+        </label>
+      </div>
+      <div class="row">
+        <label class="row tight" style="flex-direction:row; align-items:center; gap:8px; font-size:13.5px; color:var(--text); margin:0">
+          <input type="checkbox" id="c_profile_edit" style="width:auto">
+          Cho phép thí sinh tự cập nhật Họ tên / Lớp / Trường (mặc định khóa; thí sinh luôn được tự đổi mật khẩu)
         </label>
       </div>
       <div class="row">
@@ -59,10 +87,12 @@
         <button id="c_unfreeze" class="secondary">Giải băng (Unfreeze)</button>
         <span id="c_freeze_state" class="muted"></span>
       </div>
-      <button id="c_save">Lưu kỳ thi này</button>
-      <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
-      <button id="c_hsg" class="secondary">Mẫu luyện thi HSG (5 câu - Thang 20 điểm - 150 phút)</button>
-      <span id="c_msg"></span>
+      <div class="row tight" style="margin-top:6px">
+        <button id="c_save">Lưu kỳ thi này</button>
+        <button id="c_new" class="secondary">Tạo kỳ thi mới</button>
+        <button id="c_hsg" class="secondary">Mẫu luyện thi HSG (5 câu - Thang 20 điểm - 150 phút)</button>
+        <span id="c_msg"></span>
+      </div>
     </div>
   </section>
 
@@ -415,22 +445,26 @@
 
   <!-- MAY CHAM (JUDGE) -->
   <section id="tab-judge" class="hidden">
-    <!-- KET NOI PHONG THI: OFFLINE / ONLINE + CLOUDFLARE NAMED TUNNEL -->
+    <!-- KET NOI PHONG THI: OFFLINE / ONLINE + CLOUDFLARE NAMED TUNNEL + CONG CO DINH FIREBASE -->
     <div class="card" id="tunnel_card">
-      <h2>Kết nối Phòng thi (Offline LAN / Online Internet)</h2>
-      <div class="row">
+      <div class="card-head">
+        <h2>Kết nối Phòng thi (Offline LAN / Online Internet)</h2>
+        <div class="row tight" style="margin:0">
+          <button id="tn_switch">Chuyển sang Online</button>
+          <button id="tn_refresh" class="secondary">Làm mới</button>
+        </div>
+      </div>
+      <div class="row tight">
         <span class="muted">Chế độ hiện tại:</span>
         <strong id="tn_mode">...</strong>
-        <button id="tn_switch" class="secondary">Chuyển sang Online</button>
-        <button id="tn_refresh" class="secondary">Làm mới</button>
       </div>
       <div id="tn_status" class="muted">Đang tải...</div>
       <div class="row">
-        <label>Tên miền cố định (Public URL)
-          <input id="tn_url" size="36" placeholder="https://tenmien-cua-ban.trycloudflare.com">
+        <label>Tên miền cố định Cloudflare (tùy chọn)
+          <input id="tn_url" size="34" placeholder="https://cham.tenmien.vn">
         </label>
-        <label>Cloudflare Tunnel Token
-          <input id="tn_token" type="password" size="36" placeholder="dán token tu lenh cloudflared tunnel login">
+        <label>Cloudflare Tunnel Token (tùy chọn)
+          <input id="tn_token" type="password" size="34" placeholder="để trống để dùng Quick Tunnel miễn phí">
         </label>
         <button type="button" class="secondary" id="tn_token_toggle">Hiện token</button>
         <button type="button" id="tn_save">Lưu cấu hình Tunnel</button>
@@ -438,7 +472,7 @@
       </div>
       <div id="tn_public" class="hidden">
         <div class="row">
-          <span>URL công khai (học sinh truy cập):</span>
+          <span>URL trực tiếp hiện tại (Cloudflare):</span>
           <input id="tn_public_url" readonly size="46">
           <button type="button" id="tn_copy" class="secondary">Copy Link Phòng Thi</button>
         </div>
@@ -447,18 +481,86 @@
           <div id="tn_qr"></div>
         </div>
       </div>
-      <div class="row">
+
+      <!-- CONG VAO CO DINH: GITHUB PAGES + FIREBASE RTDB -->
+      <div class="portal-box" id="fb_portal_box">
+        <div class="card-head" style="margin-bottom:8px">
+          <h3>Cổng vào cố định (GitHub Pages + Firebase RTDB - Không cần mua tên miền)</h3>
+          <span id="fb_status_pill" class="pill">Chưa cấu hình</span>
+        </div>
+        <p class="muted" style="margin:0 0 10px">
+          Học sinh chỉ cần lưu <b>1 đường link GitHub Pages duy nhất</b>. Mỗi khi thầy bật Online, máy chấm tự cập nhật link mới lên Firebase; khi thầy tắt cửa sổ đen (terminal), cổng tự báo "Phòng thi đang đóng" sau tối đa 35 giây.
+        </p>
+        <div class="row">
+          <label>Firebase RTDB URL
+            <input id="fb_url" size="42" placeholder="https://xxx-default-rtdb.asia-southeast1.firebasedatabase.app">
+          </label>
+          <label>Mã phòng (room)
+            <input id="fb_room" size="20" placeholder="hsg_thcs_2026">
+          </label>
+          <label>Database Secret (tùy chọn, bảo mật ghi)
+            <input id="fb_secret" type="password" size="26" placeholder="để trống nếu chưa đặt">
+          </label>
+        </div>
+        <div class="row">
+          <label>Link trang cổng GitHub Pages
+            <input id="fb_portal_base" size="46" placeholder="https://username.github.io/lcoj-portal/">
+          </label>
+          <button type="button" id="fb_save">Lưu cấu hình Cổng cố định</button>
+          <a class="btn secondary" href="/api/admin/tunnel/portal.html" download="index.html">Tải index.html cho GitHub Pages</a>
+          <button type="button" id="fb_toggle_rules" class="secondary">Xem Firebase Rules an toàn</button>
+          <span id="fb_msg" class="muted"></span>
+        </div>
+        <div id="fb_rules_box" class="hidden" style="margin-top:8px">
+          <div class="row tight">
+            <span class="muted">Dán quy tắc này vào Firebase Console &rarr; Realtime Database &rarr; Rules (chặn học sinh ghi đè link):</span>
+            <button type="button" class="secondary" id="fb_rules_copy" style="padding:3px 10px;font-size:12px">Copy Rules</button>
+          </div>
+          <pre class="log" id="fb_rules_pre">{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        "portal": {
+          ".read": true,
+          ".write": false
+        }
+      }
+    }
+  }
+}</pre>
+        </div>
+        <div id="fb_static_box" class="hidden" style="margin-top:10px">
+          <div class="row">
+            <strong>Link cố định gửi học sinh (dùng mãi mãi):</strong>
+            <input id="fb_static_url" readonly size="60">
+            <button type="button" id="fb_copy_static" class="ok-btn">Copy Link Cố Định</button>
+          </div>
+          <div class="row">
+            <span class="muted">QR Cổng cố định:</span>
+            <div id="fb_qr"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px;margin-bottom:0">
         <button type="button" id="tn_backup_dl" class="secondary">Tải bản sao lưu dữ liệu (lcoj.db)</button>
         <span id="tn_backup_msg" class="muted"></span>
       </div>
     </div>
     <div class="card">
-      <h2>Trạng thái máy chấm <button id="j_refresh" class="secondary">Làm mới</button>
-        <button id="j_selftest" class="secondary">Self-Test (A+B)</button></h2>
+      <div class="card-head">
+        <h2>Trạng thái máy chấm</h2>
+        <div class="row tight" style="margin:0">
+          <button id="j_refresh" class="secondary">Làm mới</button>
+          <button id="j_selftest">Self-Test (Kiểm định độ chính xác)</button>
+        </div>
+      </div>
       <div id="j_tools"></div>
-      <div class="row">
+      <div class="row" style="margin-top:10px">
         <label>judge_workers (số bài chấm đồng thời)
-          <input id="j_workers" type="number" min="1" max="64" value="1" style="width:70px">
+          <input id="j_workers" type="number" min="1" max="64" value="1" style="width:76px">
         </label>
         <button id="j_workers_set" class="secondary">Áp dụng</button>
         <span id="j_msg" class="muted"></span>
@@ -469,6 +571,8 @@
       <div id="j_selftest_out"></div>
     </div>
   </section>
+    </div><!-- /.admin-content -->
+  </div><!-- /.admin-shell -->
 </div>
 
 <script src="/qrcode.js"></script>
@@ -481,15 +585,22 @@ let cid = null, contests = [], tasks = [], editingTask = null;
 const $ = (id) => document.getElementById(id);
 function say(el, msg, bad) { el.className = bad ? 'err' : 'okmsg'; el.textContent = msg; }
 
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
-  document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + b.dataset.tab));
-  if (b.dataset.tab === 'users') loadUsers();
-  if (b.dataset.tab === 'schools') loadSchools();
-  if (b.dataset.tab === 'subs') loadSubs();
-  if (b.dataset.tab === 'testcases') loadTestcaseTab();
-  if (b.dataset.tab === 'judge') { loadJudge(); loadTunnel(); }
-});
+function switchTab(tabName) {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x.dataset.tab === tabName));
+  document.querySelectorAll('section[id^=tab-]').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + tabName));
+  if (tabName === 'users') loadUsers();
+  if (tabName === 'schools') loadSchools();
+  if (tabName === 'subs') loadSubs();
+  if (tabName === 'testcases') loadTestcaseTab();
+  if (tabName === 'judge') { loadJudge(); loadTunnel(); }
+}
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+$('secJumpPwd').onclick = () => {
+  switchTab('users');
+  $('p_user').value = 'admin';
+  setTimeout(() => { $('p_pass').focus(); $('p_pass').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 150);
+};
 
 async function loadContests() {
   contests = await api('/api/admin/contests');
@@ -508,6 +619,7 @@ function fillContest() {
   $('c_name').value = c.name; $('c_start').value = toLocalInput(c.start_ts); $('c_end').value = toLocalInput(c.end_ts);
   $('c_k').value = c.admit_k; $('c_logo').value = c.logo_url; $('e_k').value = c.admit_k;
   $('c_webcam').checked = Number(c.enable_webcam) === 1;
+  $('c_profile_edit').checked = Number(c.allow_student_profile_edit) === 1;
   $('c_freeze').value = Number(c.freeze_minutes) || 0;
   const fz = Number(c.is_frozen) || 0;
   $('c_freeze_state').textContent = fz === 1 ? 'Đang đóng băng (Admin)' : (fz === 2 ? 'Tắt đóng băng' : (Number(c.freeze_minutes) > 0 ? 'Tự động theo phút cuối' : 'Chưa bật'));
@@ -521,6 +633,7 @@ async function saveContest(isNew) {
       start_ts: fromLocalInput($('c_start').value), end_ts: fromLocalInput($('c_end').value),
       admit_k: +$('c_k').value || 0, logo_url: $('c_logo').value,
       enable_webcam: $('c_webcam').checked ? 1 : 0,
+      allow_student_profile_edit: $('c_profile_edit').checked ? 1 : 0,
       freeze_minutes: +$('c_freeze').value || 0,
       is_frozen: (Number(contests.find(x => x.id === cid)?.is_frozen) || 0) } });
     cid = r.id; say($('c_msg'), 'Đã lưu kỳ thi #' + r.id); await loadContests();
@@ -789,18 +902,29 @@ async function loadJudge() {
       try { await navigator.clipboard.writeText(b.dataset.copy); $('j_msg').textContent = 'Đã copy ' + b.dataset.copy; }
       catch (e) { $('j_msg').textContent = b.dataset.copy; }
     });
+    // Cap nhat thanh trang thai san sang (Readiness Bar) & canh bao mat khau.
+    const cppOk = !!d.tools.gpp.version, pyOk = !!d.tools.python.version;
+    const rdComp = $('rdCompiler');
+    rdComp.textContent = 'Trình chấm: ' + (cppOk ? 'C++ OK' : 'Thiếu C++') + ' | ' + (pyOk ? 'Python OK' : 'Thiếu Py');
+    rdComp.className = 'pill ' + (cppOk && pyOk ? 'ok' : (cppOk || pyOk ? 'warn' : 'bad'));
+    const rdQ = $('rdQueue');
+    rdQ.textContent = 'Hàng đợi: ' + d.queue.running + ' chấm / ' + d.queue.pending + ' chờ';
+    rdQ.className = 'pill ' + (d.queue.pending > 0 ? 'accent' : '');
+    if (d.admin_default_password !== undefined) {
+      $('secBanner').classList.toggle('hidden', !d.admin_default_password);
+    }
   } catch (e) { $('j_tools').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
 }
 $('j_refresh').onclick = loadJudge;
 
-// ===== CHE DO OFFLINE / ONLINE + CLOUDFLARE TUNNEL =====
+// ===== CHE DO OFFLINE / ONLINE + CLOUDFLARE TUNNEL + CONG CO DINH FIREBASE =====
 const TN_STATUS_TEXT = {
-  stopped: 'Da dung (khong co cloudflared dang chay)',
-  starting: 'Dang khoi dong cloudflared...',
-  running: 'Dang chay - phong thi dang mo cong',
-  reconnecting: 'Mat ket noi - dang ket noi lai...',
-  missing: 'Thieu file cloudflared.exe',
-  error: 'Loi khoi dong cloudflared'
+  stopped: 'Đã dừng (không có cloudflared đang chạy)',
+  starting: 'Đang khởi động cloudflared...',
+  running: 'Đang chạy - phòng thi đang mở cổng',
+  reconnecting: 'Mất kết nối - đang kết nối lại...',
+  missing: 'Thiếu file cloudflared.exe',
+  error: 'Lỗi khởi động cloudflared'
 };
 async function loadTunnel() {
   try {
@@ -811,29 +935,68 @@ async function loadTunnel() {
       : 'Bản Offline - Mạng LAN phòng máy';
     $('tn_mode').className = online ? 'okmsg' : 'muted';
     $('tn_switch').textContent = online ? 'Chuyển sang Offline' : 'Chuyển sang Online';
+    const rdMode = $('rdMode');
+    rdMode.textContent = online ? 'Chế độ: Online Internet' : 'Chế độ: Offline LAN';
+    rdMode.className = 'pill ' + (online ? 'ok' : '');
+    if (d.admin_default_password !== undefined) {
+      $('secBanner').classList.toggle('hidden', !d.admin_default_password);
+    }
     const st = TN_STATUS_TEXT[d.status] || d.status;
     let extra = '';
     if (!d.cloudflared_exists) {
-      extra = ' - Khong tim thay cloudflared.exe (dat cung thu muc voi lcoj-judge.exe)';
+      extra = ' - Không tìm thấy cloudflared.exe (đặt cùng thư mục với lcoj-judge.exe)';
     }
     if (d.cooldown_secs > 0) {
-      extra += ' - cooldown nop bai ' + d.cooldown_secs + 's';
+      extra += ' - cooldown nộp bài ' + d.cooldown_secs + 's';
     }
-    $('tn_status').textContent = 'Trang thai tunnel: ' + st +
+    $('tn_status').textContent = 'Trạng thái tunnel: ' + st +
       (d.message ? ' | ' + d.message : '') + extra;
     $('tn_url').value = d.configured_url || '';
     $('tn_token').value = '';
-    $('tn_token').placeholder = d.token_set ? '(da luu token - nhap moi de doi)' : 'dán token tu lenh cloudflared tunnel login';
+    $('tn_token').placeholder = d.token_set ? '(đã lưu token - nhập mới để đổi)' : 'để trống để dùng Quick Tunnel miễn phí';
     if (online && d.public_url) {
       $('tn_public').classList.remove('hidden');
       $('tn_public_url').value = d.public_url;
       try { $('tn_qr').innerHTML = LCOJ_QR.svg(d.public_url, 5); }
-      catch (e) { $('tn_qr').innerHTML = '<span class="err">khong tao duoc QR: ' + esc(e.message) + '</span>'; }
+      catch (e) { $('tn_qr').innerHTML = '<span class="err">không tạo được QR: ' + esc(e.message) + '</span>'; }
     } else {
       $('tn_public').classList.add('hidden');
       $('tn_qr').innerHTML = '';
     }
-  } catch (e) { $('tn_status').textContent = 'Loi: ' + e.message; }
+
+    // Cong vao co dinh (GitHub Pages + Firebase RTDB).
+    $('fb_url').value = d.firebase_url || '';
+    $('fb_room').value = d.firebase_room || '';
+    $('fb_secret').value = '';
+    $('fb_secret').placeholder = d.firebase_secret_set ? '(đã lưu secret - nhập mới để đổi)' : 'để trống nếu chưa đặt';
+    $('fb_portal_base').value = d.portal_base_url || '';
+    const pill = $('fb_status_pill');
+    if (!d.firebase_url || !d.firebase_room) {
+      pill.textContent = 'Chưa cấu hình';
+      pill.className = 'pill';
+    } else if (d.firebase_status === 'synced') {
+      pill.textContent = 'Đã đồng bộ Firebase (' + (d.firebase_last_sync ? fmtDate(d.firebase_last_sync) : 'vừa xong') + ')';
+      pill.className = 'pill ok';
+    } else if (d.firebase_status === 'offline') {
+      pill.textContent = 'Đã báo Đóng phòng lên Firebase';
+      pill.className = 'pill warn';
+    } else if (d.firebase_status && d.firebase_status.startsWith('error')) {
+      pill.textContent = d.firebase_status;
+      pill.className = 'pill bad';
+    } else {
+      pill.textContent = online ? 'Đang chờ đồng bộ...' : 'Sẵn sàng (sẽ đồng bộ khi bật Online)';
+      pill.className = 'pill accent';
+    }
+    if (d.static_portal_url) {
+      $('fb_static_box').classList.remove('hidden');
+      $('fb_static_url').value = d.static_portal_url;
+      try { $('fb_qr').innerHTML = LCOJ_QR.svg(d.static_portal_url, 5); }
+      catch (e) { $('fb_qr').innerHTML = ''; }
+    } else {
+      $('fb_static_box').classList.add('hidden');
+      $('fb_qr').innerHTML = '';
+    }
+  } catch (e) { $('tn_status').textContent = 'Lỗi: ' + e.message; }
 }
 $('tn_refresh').onclick = loadTunnel;
 
@@ -841,11 +1004,11 @@ $('tn_switch').onclick = async () => {
   const cur = $('tn_mode').textContent.indexOf('Online') >= 0 ? 'online' : 'offline';
   const next = cur === 'online' ? 'offline' : 'online';
   if (next === 'offline' &&
-      !confirm('Chuyen sang Offline? Cloudflared se bi dong, thi sinh chi con truy cap duoc qua mang LAN.')) return;
-  $('tn_msg').textContent = 'Dang chuyen che do...';
+      !confirm('Chuyển sang Offline? Cloudflared sẽ bị đóng, thí sinh chỉ còn truy cập được qua mạng LAN.')) return;
+  $('tn_msg').textContent = 'Đang chuyển chế độ...';
   try {
     const r = await api('/api/admin/tunnel/mode', { json: { mode: next } });
-    $('tn_msg').textContent = 'Da chuyen sang ' + r.mode;
+    $('tn_msg').textContent = 'Đã chuyển sang ' + r.mode;
     setTimeout(loadTunnel, next === 'online' ? 2500 : 400);
   } catch (e) { $('tn_msg').textContent = e.message; }
 };
@@ -854,29 +1017,52 @@ $('tn_token_toggle').onclick = () => {
   const inp = $('tn_token');
   const show = inp.type === 'password';
   inp.type = show ? 'text' : 'password';
-  $('tn_token_toggle').textContent = show ? 'An token' : 'Hiện token';
+  $('tn_token_toggle').textContent = show ? 'Ẩn token' : 'Hiện token';
 };
 
 $('tn_save').onclick = async () => {
-  $('tn_msg').textContent = 'Dang luu...';
+  $('tn_msg').textContent = 'Đang lưu...';
   try {
     const r = await api('/api/admin/tunnel/config', {
       json: { public_url: $('tn_url').value.trim(), tunnel_token: $('tn_token').value }
     });
-    $('tn_msg').textContent = r.ok ? 'Da luu cau hinh vao lcoj.toml' : 'Loi';
+    $('tn_msg').textContent = r.ok ? 'Đã lưu cấu hình vào lcoj.toml' : 'Lỗi';
     setTimeout(loadTunnel, r.ok ? 1200 : 0);
   } catch (e) { $('tn_msg').textContent = e.message; }
 };
 
+$('fb_save').onclick = async () => {
+  say($('fb_msg'), 'Đang lưu...', false);
+  try {
+    const payload = {
+      firebase_url: $('fb_url').value.trim(),
+      firebase_room: $('fb_room').value.trim(),
+      portal_base_url: $('fb_portal_base').value.trim(),
+    };
+    const sec = $('fb_secret').value.trim();
+    if (sec) payload.firebase_secret = sec;
+    const r = await api('/api/admin/tunnel/config', { json: payload });
+    say($('fb_msg'), r.ok ? 'Đã lưu cấu hình Cổng cố định!' : 'Lỗi', !r.ok);
+    setTimeout(loadTunnel, 500);
+  } catch (e) { say($('fb_msg'), e.message, true); }
+};
+
+$('fb_copy_static').onclick = () => {
+  const url = $('fb_static_url').value;
+  if (url) copyText(url, $('fb_copy_static'));
+};
+$('fb_toggle_rules').onclick = () => $('fb_rules_box').classList.toggle('hidden');
+$('fb_rules_copy').onclick = () => copyText($('fb_rules_pre').textContent, $('fb_rules_copy'));
+
 $('tn_copy').onclick = async () => {
   const url = $('tn_public_url').value;
   if (!url) return;
-  try { await navigator.clipboard.writeText(url); $('tn_msg').textContent = 'Da copy: ' + url; }
+  try { await navigator.clipboard.writeText(url); $('tn_msg').textContent = 'Đã copy: ' + url; }
   catch (e) { $('tn_msg').textContent = url; }
 };
 
 $('tn_backup_dl').onclick = async () => {
-  $('tn_backup_msg').textContent = 'Dang tao ban sao luu...';
+  $('tn_backup_msg').textContent = 'Đang tạo bản sao lưu...';
   try {
     const resp = await fetch('/api/admin/backup/download');
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -888,8 +1074,8 @@ $('tn_backup_dl').onclick = async () => {
     a.download = m ? m[1] : 'lcoj_backup.db';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    $('tn_backup_msg').textContent = 'Da tai ' + a.download;
-  } catch (e) { $('tn_backup_msg').textContent = 'Loi: ' + e.message; }
+    $('tn_backup_msg').textContent = 'Đã tải ' + a.download;
+  } catch (e) { $('tn_backup_msg').textContent = 'Lỗi: ' + e.message; }
 };
 
 // ===== MAU LUYEN THI HSG =====
@@ -903,7 +1089,7 @@ $('c_hsg').onclick = () => {
   $('c_start').value = fmt(start);
   $('c_end').value = fmt(end);
   $('c_k').value = 5;
-  say($('c_msg'), 'Da dien mau luyen thi HSG - nhan "Luu ky thi nay" de tao, roi them 5 cau bai (thang 20 diem)', false);
+  say($('c_msg'), 'Đã điền mẫu luyện thi HSG - nhấn "Lưu kỳ thi này" để tạo, rồi thêm 5 câu bài (thang 20 điểm)', false);
 };
 
 $('j_workers_set').onclick = async () => {
@@ -916,13 +1102,23 @@ $('j_workers_set').onclick = async () => {
 
 $('j_selftest').onclick = async () => {
   const out = $('j_selftest_out');
-  out.innerHTML = '<div class="muted">Đang self-test qua pipeline sandbox...</div>';
+  out.innerHTML = '<div class="muted">Đang chạy Self-Test &amp; kiểm định độ chính xác sandbox (TLE, MLE, OLE, Stack 512MB, testlib.h)...</div>';
   try {
     const r = await api('/api/admin/judge/selftest', { method: 'POST' });
-    const line = (name, o) => '<div><b>' + name + '</b>: ' + (o.ok
-      ? '<span class="okmsg">ĐẠT</span> bien dich ' + o.compile_ms + ' ms, chay ' + o.run_ms + ' ms, verdict ' + esc(o.verdict || '-')
+    const line = (name, o) => '<div class="check-item ' + (o.ok ? 'ok' : 'bad') + '"><b>' + esc(name) + '</b>: ' + (o.ok
+      ? '<span class="okmsg">ĐẠT</span> &mdash; ' + (o.compile_ms != null ? 'biên dịch ' + o.compile_ms + ' ms, chạy ' + o.run_ms + ' ms, ' : '') + 'verdict ' + esc(o.verdict || 'OK')
       : '<span class="err">LỖI</span> tại ' + esc(o.stage || '?') + ': ' + esc(o.message || '')) + '</div>';
-    out.innerHTML = '<h3>Kết quả Self-Test</h3>' + line('C++17', r.cpp) + line('Python 3', r.python);
+    let accHtml = '';
+    if (Array.isArray(r.accuracy_checks) && r.accuracy_checks.length) {
+      accHtml = '<h3 style="margin-top:10px">Kiểm định độ chính xác Sandbox &amp; Checker</h3><div class="check-grid">' +
+        r.accuracy_checks.map(c =>
+          '<div class="check-item ' + (c.ok ? 'ok' : 'bad') + '"><b>' + esc(c.name) + '</b><br>' +
+          (c.ok ? '<span class="okmsg">ĐẠT</span>' : '<span class="err">LỖI</span>') +
+          ' <span class="muted">(' + esc(c.got || '') + (c.expected ? ' / kỳ vọng ' + esc(c.expected) : '') + ')</span></div>'
+        ).join('') + '</div>';
+    }
+    out.innerHTML = '<h3 style="margin-top:12px">Kết quả Self-Test</h3><div class="check-grid">' +
+      line('C++17 (A+B)', r.cpp) + line('Python 3 (A+B)', r.python) + '</div>' + accHtml;
   } catch (e) {
     out.innerHTML = '<div class="err">' + esc(e.message) + '</div>';
   }
@@ -1434,11 +1630,16 @@ $('u_modal_ok').onclick = async () => {
       setTimeout(() => $('u_modal').classList.add('hidden'), 600);
     }
     await loadUsers();
+    loadTunnel().catch(() => {});
   } catch (e) { say(msg, e.message, true); }
 };
 $('p_go').onclick = async () => {
-  try { await api('/api/admin/users/password', { json: { username: $('p_user').value, password: $('p_pass').value } }); say($('p_msg'), 'Đã đổi mật khẩu'); }
-  catch (e) { say($('p_msg'), e.message, true); }
+  try {
+    await api('/api/admin/users/password', { json: { username: $('p_user').value, password: $('p_pass').value } });
+    say($('p_msg'), 'Đã đổi mật khẩu');
+    $('p_pass').value = '';
+    loadTunnel().catch(() => {});
+  } catch (e) { say($('p_msg'), e.message, true); }
 };
 
 $('e_csv').onclick = async () => {
@@ -1605,6 +1806,8 @@ requireLogin($('login'), 'admin', () => {
   $('main').classList.remove('hidden');
   loadContests().catch(e => say($('globalMsg'), e.message, true));
   loadSchools().catch(e => say($('globalMsg'), e.message, true));
+  loadJudge().catch(() => {});
+  loadTunnel().catch(() => {});
 });
 </script>
 </body>

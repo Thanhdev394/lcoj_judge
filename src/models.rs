@@ -6,7 +6,7 @@ use sqlx::{FromRow, Row};
 // Luu y: thoi gian trong SQLite la so nguyen epoch giay, doc truc tiep khong
 // can UNIX_TIMESTAMP; cac cot TEXT doc truc tiep khong can CAST(... AS CHAR).
 pub const CONTEST_COLS: &str = "id, name, start_time AS start_ts, end_time AS end_ts, admit_k, \
-     logo_url, enable_webcam, freeze_minutes, is_frozen, freeze_at";
+     logo_url, enable_webcam, freeze_minutes, is_frozen, freeze_at, allow_student_profile_edit";
 
 pub const TASK_COLS: &str = "id, contest_id, code, title, statement_text, \
      (statement_pdf IS NOT NULL) AS has_pdf, time_limit_ms, memory_limit_kb, max_score, \
@@ -40,6 +40,8 @@ pub struct Contest {
     pub is_frozen: i64,
     /// Thoi diem Admin dong bang (chi dung khi is_frozen = 1).
     pub freeze_at: Option<i64>,
+    /// 1 = cho phep thi sinh tu sua Ho ten / Lop / Truong (luon khoa SBD), 0 = khoa (mac dinh).
+    pub allow_student_profile_edit: i64,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

@@ -19,6 +19,7 @@
       <div class="countdown" id="countdown">--:--:--</div>
       <div class="phase" id="phase"></div>
       <div id="freezeBanner" class="freeze-banner hidden"></div>
+      <button type="button" id="tvModeBtn" class="tv-toggle-btn" onclick="lcojToggleTheme()">Chế độ chiếu TV tối</button>
       <div id="judgeBar" class="hidden">
         <button id="judgeToggle" class="freeze-btn">Bật chế độ Giám khảo (xem thật)</button>
         <button id="freezeNow" class="freeze-btn">Đóng băng ngay</button>
@@ -29,7 +30,7 @@
       <input id="search" placeholder="Nhập để lọc...">
       <label for="kInput">Chỉ tiêu trúng tuyển (K) <span id="kHint" class="k-hint hidden">(Chỉ giáo viên điều chỉnh)</span></label>
       <input id="kInput" type="number" min="0" step="1" value="0">
-      <div class="phase" id="stats"></div>
+      <div class="phase" id="stats" style="margin-bottom:0"></div>
     </div>
 
     <!-- Khoi 3: bang chu thich Màu ô chuan VNOJ. -->
@@ -48,11 +49,17 @@
     </table>
   </aside>
   <main>
+    <div id="queueTicker" class="queue-ticker hidden">
+      <span class="qt-title">Hàng đợi chấm:</span>
+      <div class="qt-items" id="qtItems"></div>
+    </div>
     <div id="tieBanner" class="banner hidden"></div>
     <div id="pendBanner" class="banner hidden"></div>
     <div id="locTop" class="loc-card loc-top hidden"></div>
     <div id="locBottom" class="loc-card loc-bottom hidden"></div>
-    <table class="board" id="board"><thead></thead><tbody></tbody></table>
+    <div class="board-wrap">
+      <table class="board" id="board"><thead></thead><tbody></tbody></table>
+    </div>
   </main>
 </div>
 <div class="build-badge" id="buildBadge">LCOJ-Judge | build ...</div>
@@ -75,6 +82,30 @@ async function load() {
   document.getElementById('cname').textContent = board.contest.name;
   if (board.contest.logo_url) document.getElementById('logo').src = board.contest.logo_url;
   render();
+  loadQueue();
+}
+
+async function loadQueue() {
+  const bar = document.getElementById('queueTicker');
+  const box = document.getElementById('qtItems');
+  try {
+    const q = await api('/api/ranking/queue');
+    const items = (q && Array.isArray(q.queue)) ? q.queue : (Array.isArray(q) ? q : []);
+    if (!items.length) {
+      bar.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    box.innerHTML = items.slice(0, 8).map(it => {
+      const who = it.username || ('#' + (it.user_id || '?'));
+      const task = it.task_code || ('Bài ' + (it.task_id || '?'));
+      const prog = (it.progress_total > 0) ? (' ' + it.progress_done + '/' + it.progress_total) : '';
+      return '<span class="qt-chip">' + esc(who) + ' &middot; ' + esc(task) + ' (' + esc(it.status || 'RUNNING') + prog + ')</span>';
+    }).join('');
+  } catch (e) {
+    bar.classList.add('hidden');
+  }
 }
 
 function scheduleLoad() {
@@ -96,6 +127,14 @@ function cellHtml(c, task) {
   }
   if (c.state === 'partial') return '<td class="cell cell-partial">' + c.score.toFixed(2) + '<small>' + esc(c.status) + ', ' + c.tries + ' lần</small></td>';
   return '<td class="cell cell-wrong">' + esc(c.status || 'WA') + '<small>' + c.tries + ' lần</small></td>';
+}
+
+function rankCellHtml(r) {
+  let num = '<b>' + r.rank + '</b>';
+  if (r.total > 0 && r.rank >= 1 && r.rank <= 3) {
+    num = '<span class="medal medal-' + r.rank + '">' + r.rank + '</span>';
+  }
+  return num + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '');
 }
 
 function render() {
@@ -121,7 +160,7 @@ function render() {
       ? '<img class="school-logo" src="' + esc(r.school_logo || '') + '" alt="" title="' + esc(r.school_name) +
         '" onerror="this.style.display=\'none\'"> '
       : '';
-    html += '<tr class="' + cls + '" data-user="' + r.user_id + '"><td class="rank"><b>' + r.rank + '</b>' + (r.tie_warning ? '<br><span class="tie">đồng điểm</span>' : '') + '</td>' +
+    html += '<tr class="' + cls + '" data-user="' + r.user_id + '"><td class="rank">' + rankCellHtml(r) + '</td>' +
       '<td>' + esc(r.username) + '</td><td class="name">' + schoolLogo + esc(r.full_name) + (isMe ? ' <span class="me-tag">(Bạn)</span>' : '') + '</td>' +
       '<td class="cls">' + (r.class_name ? '<span class="class-badge">' + esc(r.class_name) + '</span>' : '') + '</td>' +
       r.cells.map((c, j) => cellHtml(c, board.tasks[j])).join('') +
@@ -157,7 +196,7 @@ function updateLocator() {
   if (!board || !row) { top.classList.add('hidden'); bottom.classList.add('hidden'); return; }
   const meId = board.current_user_id;
   const meRow = board.rows.find(r => r.user_id === meId);
-  const label = meRow ? ('Hang #' + meRow.rank + ' - ' + meRow.username) : '';
+  const label = meRow ? ('Hạng #' + meRow.rank + ' - ' + meRow.username) : '';
   const rect = row.getBoundingClientRect();
   const viewBottom = window.innerHeight - 34; // chua nhan build o day duoi
   const inView = rect.top >= 0 && rect.bottom <= viewBottom;
@@ -168,15 +207,15 @@ function updateLocator() {
   if (rect.bottom > viewBottom) {
     top.classList.add('hidden');
     bottom.classList.remove('hidden');
-    bottom.textContent = 'v Vi tri cua ban: ' + label + ' (Bam de cuon xuong)';
+    bottom.textContent = 'Vị trí của bạn: ' + label + ' (Bấm để cuộn xuống)';
   } else {
     bottom.classList.add('hidden');
     top.classList.remove('hidden');
-    top.textContent = '^ Vi tri cua ban: ' + label + ' (Bam de cuon len)';
+    top.textContent = 'Vị trí của bạn: ' + label + ' (Bấm để cuộn lên)';
   }
 }
 
-function scrollToMe(card) {
+function scrollToMe() {
   const row = document.querySelector('#board tbody tr.row-me');
   if (!row) return;
   row.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -185,8 +224,8 @@ function scrollToMe(card) {
   row.classList.add('flash-me');
   setTimeout(() => row.classList.remove('flash-me'), 1600);
 }
-document.getElementById('locTop').onclick = function () { scrollToMe(this); };
-document.getElementById('locBottom').onclick = function () { scrollToMe(this); };
+document.getElementById('locTop').onclick = () => scrollToMe();
+document.getElementById('locBottom').onclick = () => scrollToMe();
 window.addEventListener('scroll', updateLocator, { passive: true });
 window.addEventListener('resize', updateLocator);
 
@@ -202,14 +241,14 @@ document.getElementById('freezeNow').onclick = async () => {
   try {
     await api('/api/admin/contests/' + board.contest.id + '/freeze', { method: 'POST' });
     scheduleLoad();
-  } catch (e) { alert('Dong bang that bai: ' + e.message); }
+  } catch (e) { alert('Đóng băng thất bại: ' + e.message); }
 };
 document.getElementById('unfreezeBtn').onclick = async () => {
   if (!board) return;
   try {
     await api('/api/admin/contests/' + board.contest.id + '/unfreeze', { method: 'POST' });
     scheduleLoad();
-  } catch (e) { alert('Giai bang that bai: ' + e.message); }
+  } catch (e) { alert('Giải băng thất bại: ' + e.message); }
 };
 
 function patchLive(m) {
@@ -240,7 +279,7 @@ function connect() {
   ws.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data);
-      if (m.type === 'submission') { patchLive(m); scheduleLoad(); }
+      if (m.type === 'submission') { patchLive(m); scheduleLoad(); loadQueue(); }
       else if (m.type === 'resync') scheduleLoad();
     } catch (e) { /* bo qua */ }
   };

@@ -1,0 +1,14 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        "portal": {
+          ".read": true,
+          ".write": false
+        }
+      }
+    }
+  }
+}

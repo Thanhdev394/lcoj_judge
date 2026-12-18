@@ -84,6 +84,8 @@ pub struct SaveContest {
     pub freeze_minutes: Option<i64>,
     /// 0 = auto, 1 = dong bang buoc, 2 = tat dong bang.
     pub is_frozen: Option<i64>,
+    /// 1 = cho phep thi sinh tu sua Ho ten / Lop / Truong, 0 = khoa (mac dinh).
+    pub allow_student_profile_edit: Option<i64>,
 }
 
 pub async fn save_contest(
@@ -100,11 +102,12 @@ pub async fn save_contest(
     let webcam = req.enable_webcam.unwrap_or(0).clamp(0, 1);
     let freeze_minutes = req.freeze_minutes.unwrap_or(0).max(0);
     let is_frozen = req.is_frozen.unwrap_or(0).clamp(0, 2);
+    let allow_profile_edit = req.allow_student_profile_edit.unwrap_or(0).clamp(0, 1);
     let id = match req.id {
         Some(id) => {
             sqlx::query(
                 "UPDATE contests SET name=?, start_time=?, end_time=?, admit_k=?, logo_url=?, \
-                 enable_webcam=?, freeze_minutes=?, is_frozen=? WHERE id=?",
+                 enable_webcam=?, freeze_minutes=?, is_frozen=?, allow_student_profile_edit=? WHERE id=?",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -114,6 +117,7 @@ pub async fn save_contest(
             .bind(webcam)
             .bind(freeze_minutes)
             .bind(is_frozen)
+            .bind(allow_profile_edit)
             .bind(id)
             .execute(&state.pool)
             .await?;
@@ -122,7 +126,7 @@ pub async fn save_contest(
         None => {
             let r = sqlx::query(
                 "INSERT INTO contests (name, start_time, end_time, admit_k, logo_url, enable_webcam, \
-                 freeze_minutes, is_frozen) VALUES (?,?,?,?,?,?,?,?)",
+                 freeze_minutes, is_frozen, allow_student_profile_edit) VALUES (?,?,?,?,?,?,?,?,?)",
             )
             .bind(req.name.trim())
             .bind(req.start_ts)
@@ -132,6 +136,7 @@ pub async fn save_contest(
             .bind(webcam)
             .bind(freeze_minutes)
             .bind(is_frozen)
+            .bind(allow_profile_edit)
             .execute(&state.pool)
             .await?;
             r.last_insert_rowid() as i64
@@ -234,6 +239,8 @@ pub async fn judge_status(State(state): State<Shared>, headers: HeaderMap) -> Ap
         "Linux setrlimit (CPU, AS headroom, stack 512MB, FSIZE) + /proc RSS/CPU/OLE monitor".to_string()
     };
 
+    let admin_default_password = super::auth::is_admin_default_password(&state.pool).await;
+
     Ok(Json(json!({
         "tools": {
             "gpp": { "path": state.cfg.tools.gpp, "version": gpp_ver, "error": gpp_err },
@@ -268,6 +275,7 @@ pub async fn judge_status(State(state): State<Shared>, headers: HeaderMap) -> Ap
         "db_file": db_file,
         "lan_ips": lan_ips,
         "port": state.cfg.server.port,
+        "admin_default_password": admin_default_password,
     })))
 }
 
@@ -2043,6 +2051,7 @@ pub async fn tunnel_status(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
+    let admin_default_password = super::auth::is_admin_default_password(&state.pool).await;
     let st = state
         .tunnel
         .lock()
@@ -2058,6 +2067,14 @@ pub async fn tunnel_status(
         "message": st.message,
         "cloudflared_exists": crate::tunnel::cloudflared_exists(),
         "cooldown_secs": if st.mode == "online" { state.cfg.submit_cooldown_secs } else { 0 },
+        "firebase_url": st.firebase_url,
+        "firebase_room": st.firebase_room,
+        "firebase_secret_set": !st.firebase_secret.is_empty(),
+        "portal_base_url": st.portal_base_url,
+        "static_portal_url": st.static_portal_url(),
+        "firebase_status": st.firebase_status,
+        "firebase_last_sync": st.firebase_last_sync,
+        "admin_default_password": admin_default_password,
     })))
 }
 
@@ -2111,6 +2128,7 @@ pub async fn tunnel_set_mode(
         "status": st.status,
         "message": st.message,
         "public_url": st.public_url,
+        "static_portal_url": st.static_portal_url(),
     })))
 }
 
@@ -2118,44 +2136,134 @@ pub async fn tunnel_set_mode(
 pub struct TunnelConfigReq {
     pub public_url: Option<String>,
     pub tunnel_token: Option<String>,
+    pub firebase_url: Option<String>,
+    pub firebase_room: Option<String>,
+    pub firebase_secret: Option<String>,
+    pub clear_firebase_secret: Option<bool>,
+    pub portal_base_url: Option<String>,
 }
 
-/// POST /api/admin/tunnel/config - luu ten mien + token vao lcoj.toml.
+fn is_allowed_portal_url(u: &str) -> bool {
+    u.starts_with("https://")
+        || u.starts_with("http://127.0.0.1")
+        || u.starts_with("http://localhost")
+}
+
+/// POST /api/admin/tunnel/config - luu ten mien + token Cloudflare va/hoac Cong Firebase vao lcoj.toml.
 pub async fn tunnel_config(
     State(state): State<Shared>,
     headers: HeaderMap,
     Json(req): Json<TunnelConfigReq>,
 ) -> ApiResult<Json<Value>> {
     require_admin(&state, &headers)?;
-    let url = req
+
+    // Validate cac truong URL duoc gui len truoc khi ghi.
+    let next_public_url = req
         .public_url
-        .unwrap_or_default()
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-    if !url.is_empty() && !url.starts_with("https://") {
-        return Err(ApiError::bad("public_url must start with https://"));
+        .map(|s| s.trim().trim_end_matches('/').to_string());
+    if let Some(ref u) = next_public_url {
+        if !u.is_empty() && !u.starts_with("https://") {
+            return Err(ApiError::bad("public_url must start with https://"));
+        }
     }
-    let token = req.tunnel_token.unwrap_or_default().trim().to_string();
-    persist_config_key("public_url", &url)?;
-    persist_config_key("tunnel_token", &token)?;
-    let restart = {
+    let next_fb_url = req
+        .firebase_url
+        .map(|s| s.trim().trim_end_matches('/').to_string());
+    if let Some(ref u) = next_fb_url {
+        if !u.is_empty() && !is_allowed_portal_url(u) {
+            return Err(ApiError::bad("firebase_url must start with https://"));
+        }
+    }
+    let next_portal_base = req.portal_base_url.map(|s| s.trim().to_string());
+    if let Some(ref u) = next_portal_base {
+        if !u.is_empty() && !is_allowed_portal_url(u) {
+            return Err(ApiError::bad("portal_base_url must start with https://"));
+        }
+    }
+    let next_fb_room = req.firebase_room.map(|s| crate::tunnel::sanitize_room(&s));
+    let next_token = req.tunnel_token.map(|s| s.trim().to_string());
+    let next_fb_secret = if req.clear_firebase_secret.unwrap_or(false) {
+        Some(String::new())
+    } else {
+        req.firebase_secret
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+
+    if let Some(ref u) = next_public_url {
+        persist_config_key("public_url", u)?;
+    }
+    if let Some(ref tok) = next_token {
+        persist_config_key("tunnel_token", tok)?;
+    }
+    if let Some(ref fb) = next_fb_url {
+        persist_config_key("firebase_url", fb)?;
+    }
+    if let Some(ref rm) = next_fb_room {
+        persist_config_key("firebase_room", rm)?;
+    }
+    if let Some(ref sec) = next_fb_secret {
+        persist_config_key("firebase_secret", sec)?;
+    }
+    if let Some(ref pb) = next_portal_base {
+        persist_config_key("portal_base_url", pb)?;
+    }
+
+    let (restart, sync_fb, resp_body) = {
         let mut st = state
             .tunnel
             .lock()
             .map_err(|_| ApiError::bad("tunnel state locked"))?;
-        st.configured_url = url.clone();
-        st.token = token.clone();
-        if st.mode == "online" && !st.running {
-            // Tunnel dang loi (thieu token...) - khoi dong lai voi cau hinh moi.
-            true
-        } else if st.mode == "online" && st.running {
-            // Dang chay Quick Tunnel nhung da co token -> restart sang Named Tunnel.
-            !st.using_fallback && !token.is_empty()
+        let old_token = st.token.clone();
+        let old_url = st.configured_url.clone();
+
+        if let Some(u) = next_public_url {
+            st.configured_url = u;
+        }
+        if let Some(tok) = next_token {
+            st.token = tok;
+        }
+        if let Some(fb) = next_fb_url {
+            st.firebase_url = fb;
+        }
+        if let Some(rm) = next_fb_room {
+            st.firebase_room = rm;
+        }
+        if let Some(sec) = next_fb_secret {
+            st.firebase_secret = sec;
+        }
+        if let Some(pb) = next_portal_base {
+            st.portal_base_url = pb;
+        }
+
+        let token_changed = old_token != st.token;
+        let url_changed = old_url != st.configured_url;
+        let restart = if st.mode == "online" {
+            !st.running
+                || token_changed
+                || (st.using_fallback && !st.token.is_empty())
+                || (!st.using_fallback && url_changed && !st.token.is_empty())
         } else {
             false
-        }
+        };
+        let sync_fb = !restart
+            && st.mode == "online"
+            && !st.firebase_url.is_empty()
+            && !st.firebase_room.is_empty();
+
+        let body = json!({
+            "ok": true,
+            "public_url": st.configured_url,
+            "token_set": !st.token.is_empty(),
+            "firebase_url": st.firebase_url,
+            "firebase_room": st.firebase_room,
+            "firebase_secret_set": !st.firebase_secret.is_empty(),
+            "portal_base_url": st.portal_base_url,
+            "static_portal_url": st.static_portal_url(),
+        });
+        (restart, sync_fb, body)
     };
+
     if restart {
         crate::tunnel::stop(&state.tunnel).await;
         let t = state.tunnel.clone();
@@ -2165,8 +2273,30 @@ pub async fn tunnel_config(
                 println!("[tunnel] {e}");
             }
         });
+    } else if sync_fb {
+        crate::tunnel::sync_firebase_now(&state.tunnel).await;
     }
-    Ok(Json(json!({"ok": true, "public_url": url, "token_set": !token.is_empty()})))
+
+    Ok(Json(resp_body))
+}
+
+/// GET /api/admin/tunnel/portal.html - tai tep index.html cong vao co dinh de day len GitHub Pages.
+pub async fn download_portal_html(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    require_admin(&state, &headers)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"index.html\"".to_string(),
+            ),
+        ],
+        super::PORTAL_HTML.as_bytes().to_vec(),
+    )
+        .into_response())
 }
 
 /// GET /api/admin/backup/download - tao ban sao luu moi va tai ve ngay.
@@ -2213,6 +2343,7 @@ pub async fn runtime(State(state): State<Shared>) -> Json<Value> {
         "mode": st.mode,
         "status": st.status,
         "public_url": st.public_url,
+        "static_portal_url": st.static_portal_url(),
         "cooldown_secs": if st.mode == "online" { state.cfg.submit_cooldown_secs } else { 0 },
     }))
 }

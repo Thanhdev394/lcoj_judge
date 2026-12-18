@@ -8,67 +8,170 @@
 </head>
 <body>
 <div class="topbar">
-  <button type="button" class="brand" id="brandBtn" title="Quay về danh sách bài thi">LCOJ-Judge</button>
-  <span id="contestName" class="muted"></span>
+  <button type="button" class="brand" id="brandBtn" title="Quay về danh sách bài thi">
+    <img class="brand-logo" src="/logo.svg" alt="">
+    <span>LCOJ-Judge</span>
+  </button>
+  <span id="contestName" class="contest-chip"></span>
   <span class="spacer"></span>
   <span id="clock" class="clock hidden"></span>
   <a href="/ranking" target="_blank">Bảng điểm</a>
-  <span id="who"></span>
+  <button type="button" id="themeBtn" class="top-pill" onclick="lcojToggleTheme()">Chế độ Tối</button>
+  <button type="button" id="accountBtn" class="top-pill hidden" title="Đổi mật khẩu và thông tin cá nhân">Tài khoản</button>
+  <span id="who" class="muted" style="color:#cbd5e1;font-size:13px"></span>
   <a href="#" id="logout" class="hidden" onclick="doLogout(); return false;">Đăng xuất</a>
 </div>
 
 <div id="login"></div>
 
 <div id="main" class="wrap hidden">
-  <div id="notStarted" class="banner hidden">Kỳ thi chưa bắt đầu. Đề bài sẽ hiển thị khi đến giờ.</div>
+  <div id="notStarted" class="banner hidden">Kỳ thi chưa bắt đầu. Đề bài sẽ tự động hiển thị khi đến giờ.</div>
 
-  <div id="taskListPane" class="card">
-    <h2>Danh sách bài</h2>
-    <table class="compact" id="taskTable"><tbody></tbody></table>
-  </div>
-
-  <div id="problemLayout" class="problem-layout hidden">
-    <!-- Cot trai (~75%): de bai, sample, nop bai, bai nop -->
-    <div class="pmain">
-      <div class="card" id="stmtPane"></div>
-      <div class="card hidden" id="submitPane">
-        <h3>Nộp bài</h3>
-        <div id="adminNotice" class="banner hidden">Bạn đang đăng nhập bằng tài khoản quản trị viên. Lượt nộp thử của bạn chỉ dùng để kiểm tra và không được tính vào bảng xếp hạng.</div>
-        <div class="row">
-          <label>Ngôn ngữ
-            <select id="lang"><option value="cpp">C++17 (g++ -O2)</option><option value="python">Python 3</option></select>
-          </label>
-          <label>Tải tệp mã nguồn
-            <input type="file" id="codeFile" accept=".cpp,.cc,.cxx,.c,.py,.txt">
-          </label>
-          <button id="submitBtn">Nộp bài</button>
-          <span id="submitMsg"></span>
-        </div>
-        <div id="codeHint" class="dropzone-hint">Kéo-thả tệp mã nguồn (.cpp, .c, .cc, .cxx, .py, .txt) vào khung dưới hoặc chọn tệp. Tab / Shift+Tab thụt lề, Enter giữ lề, Ctrl+Enter để nộp.</div>
-        <textarea id="code" rows="16" spellcheck="false" placeholder="Dán mã nguồn vào đây hoặc kéo-thả tệp"></textarea>
+  <div id="taskListView">
+    <div class="summary-strip" id="summaryStrip">
+      <div class="kpi-card kpi-ok">
+        <span class="kpi-label">Bài đạt điểm tối đa (AC)</span>
+        <span class="kpi-val" id="kpiAc">0 / 0</span>
+        <span class="kpi-sub" id="kpiAcSub">Chưa có bài nào</span>
       </div>
-      <div class="card hidden" id="subPane">
-        <h3>Bài nộp của bạn</h3>
-        <table class="compact" id="subTable">
-          <thead><tr><th>#</th><th>Thời điểm</th><th>Ngôn ngữ</th><th>Trạng thái</th><th>Điểm</th><th>Thời gian</th><th>Bộ nhớ</th><th>Nhập/Xuất</th></tr></thead>
-          <tbody></tbody>
-        </table>
+      <div class="kpi-card kpi-accent">
+        <span class="kpi-label">Tổng điểm hiện tại</span>
+        <span class="kpi-val" id="kpiScore">0.00</span>
+        <span class="kpi-sub" id="kpiScoreSub">trên tổng 0.00 điểm</span>
       </div>
-      <div class="card hidden" id="detailPane"></div>
+      <div class="kpi-card">
+        <span class="kpi-label">Tổng lượt nộp</span>
+        <span class="kpi-val" id="kpiTries">0</span>
+        <span class="kpi-sub" id="kpiModeSub">Phòng thi cục bộ (LAN)</span>
+      </div>
     </div>
 
-    <!-- Cot phai (~25%): hanh dong + thong so bai -->
-    <aside class="pside">
-      <div class="card">
-        <button class="side-btn" id="jumpSubmit">Nộp bài (Submit solution)</button>
-        <div class="side-links">
-          <a href="#" id="linkAllSubs">Tất cả bài nộp</a>
-          <a href="/ranking" target="_blank">Bảng điểm</a>
-          <a href="#" id="backToList">Danh sách bài</a>
-        </div>
-        <div class="info-block" id="taskInfo"></div>
+    <div id="taskListPane" class="card">
+      <div class="card-head">
+        <h2>Danh sách bài thi</h2>
+        <span class="muted" id="taskListHint">Chọn một bài để xem đề và nộp lời giải</span>
       </div>
-    </aside>
+      <table id="taskTable">
+        <thead>
+          <tr>
+            <th>Bài thi</th>
+            <th style="width:260px;text-align:right">Điểm &amp; Tiến độ</th>
+            <th style="width:110px;text-align:center">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="problemWrap" class="hidden">
+    <div class="problem-toolbar">
+      <div class="row tight" style="margin:0">
+        <button type="button" class="secondary" id="backToListTop">&larr; Danh sách bài</button>
+        <select id="taskJump" title="Chuyển nhanh sang bài khác"></select>
+      </div>
+      <div class="row tight" style="margin:0">
+        <button type="button" class="secondary" id="splitToggle">Chia đôi màn hình</button>
+      </div>
+    </div>
+
+    <div id="problemLayout" class="problem-layout">
+      <!-- Cot trai: de bai, sample (va trong che do Classic: khung nop bai + lich su) -->
+      <div class="pmain">
+        <div class="card" id="stmtPane"></div>
+        <div id="classicBottom">
+          <div class="card hidden" id="submitPane">
+            <div class="card-head" style="margin-bottom:8px">
+              <h3>Soạn &amp; Nộp bài</h3>
+              <span class="muted" style="font-size:12px">Ctrl+Enter để nộp nhanh</span>
+            </div>
+            <div id="adminNotice" class="banner hidden">Bạn đang đăng nhập bằng tài khoản quản trị viên. Lượt nộp thử của bạn chỉ dùng để kiểm tra và không được tính vào bảng xếp hạng.</div>
+            <div id="langWarn" class="banner hidden"></div>
+            <div class="row">
+              <label>Ngôn ngữ
+                <select id="lang"><option value="cpp">C++17 (g++ -O2)</option><option value="python">Python 3</option></select>
+              </label>
+              <label>Tải tệp mã nguồn
+                <input type="file" id="codeFile" accept=".cpp,.cc,.cxx,.c,.py,.txt">
+              </label>
+              <button id="submitBtn">Nộp bài</button>
+              <span id="submitMsg"></span>
+            </div>
+            <div id="codeHint" class="dropzone-hint">Kéo-thả tệp mã nguồn (.cpp, .c, .cc, .cxx, .py, .txt) vào khung dưới hoặc chọn tệp. Tab / Shift+Tab thụt lề, Enter giữ lề, Ctrl+Enter để nộp.</div>
+            <textarea id="code" rows="16" spellcheck="false" placeholder="Dán mã nguồn vào đây hoặc kéo-thả tệp"></textarea>
+          </div>
+          <div class="card hidden" id="subPane">
+            <div class="card-head" style="margin-bottom:8px">
+              <h3>Bài nộp của bạn</h3>
+              <span class="muted" style="font-size:12px">Bấm vào từng dòng để xem chi tiết từng test</span>
+            </div>
+            <table class="compact" id="subTable">
+              <thead><tr><th>#</th><th>Thời điểm</th><th>Ngôn ngữ</th><th>Trạng thái</th><th>Điểm</th><th>Thời gian</th><th>Bộ nhớ</th><th>Nhập/Xuất</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="card hidden" id="detailPane"></div>
+        </div>
+      </div>
+
+      <!-- Cot phai: trong Classic la hanh dong + thong so; trong Split-Pane la Workspace co tab -->
+      <aside class="pside">
+        <div id="splitTabsBar" class="card hidden" style="padding:12px 14px;margin-bottom:12px">
+          <div class="ws-tabs" style="margin-bottom:0;border-bottom:0;padding-bottom:0">
+            <button type="button" data-ws="code" class="active">Soạn &amp; Nộp bài</button>
+            <button type="button" data-ws="subs">Bài nộp (<span id="wsSubCount">0</span>)</button>
+            <button type="button" data-ws="info">Thông số bài</button>
+          </div>
+        </div>
+        <div id="splitWorkspace"></div>
+        <div class="card" id="infoSideCard">
+          <button class="side-btn" id="jumpSubmit">Nộp bài (Submit solution)</button>
+          <div class="side-links">
+            <a href="#" id="linkAllSubs">Tất cả bài nộp</a>
+            <a href="/ranking" target="_blank">Bảng điểm</a>
+            <a href="#" id="backToList">Danh sách bài</a>
+          </div>
+          <div class="info-block" id="taskInfo"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Tai khoan thi sinh: Doi mat khau & Thong tin ca nhan -->
+<div id="acctModal" class="u-modal hidden">
+  <div class="u-modal-box" style="width:460px">
+    <div class="card-head" style="margin-bottom:10px">
+      <h3>Tài khoản của bạn</h3>
+      <button type="button" class="secondary" id="acctClose" style="padding:4px 10px">Đóng</button>
+    </div>
+    <div class="ws-tabs" id="acctTabs">
+      <button type="button" data-atab="pwd" class="active">Đổi mật khẩu</button>
+      <button type="button" data-atab="profile">Thông tin cá nhân</button>
+    </div>
+
+    <div id="acctPanePwd">
+      <p class="muted" style="margin:0 0 10px">Đổi mật khẩu riêng để bảo vệ tài khoản khi làm bài tại nhà hoặc trên mạng Internet.</p>
+      <div class="row"><label style="flex:1">Mật khẩu hiện tại<input id="am_old" type="password" autocomplete="current-password"></label></div>
+      <div class="row"><label style="flex:1">Mật khẩu mới (từ 6 ký tự)<input id="am_new" type="password" autocomplete="new-password"></label></div>
+      <div class="row"><label style="flex:1">Nhập lại mật khẩu mới<input id="am_new2" type="password" autocomplete="new-password"></label></div>
+      <div class="row tight" style="margin-top:10px">
+        <button type="button" id="am_pw_save">Cập nhật mật khẩu</button>
+        <span id="am_pw_msg"></span>
+      </div>
+    </div>
+
+    <div id="acctPaneProfile" class="hidden">
+      <div id="am_prof_locked" class="banner hidden">Giáo viên đang khóa quyền tự sửa thông tin cho kỳ thi này. Nếu sai Họ tên, Lớp hoặc Trường, vui lòng báo giám thị.</div>
+      <div class="row"><label style="flex:1">Số báo danh (SBD - cố định)<input id="am_sbd" disabled></label></div>
+      <div class="row"><label style="flex:1">Họ và tên<input id="am_full" maxlength="100"></label></div>
+      <div class="row"><label style="flex:1">Lớp<input id="am_class" maxlength="40"></label></div>
+      <div class="row"><label style="flex:1">Đơn vị / Trường<select id="am_school"><option value="">-- Chưa chọn --</option></select></label></div>
+      <div class="row tight" style="margin-top:10px">
+        <button type="button" id="am_prof_save">Lưu thông tin</button>
+        <span id="am_prof_msg"></span>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -95,8 +198,12 @@
 <script src="/app.js"></script>
 <script>
 let me = null, tasks = [], current = null, serverSkew = 0, contest = null, camVideo = null;
-let codeEditor = null;
+let codeEditor = null, splitMode = false, activeWsTab = 'code', runtimeInfo = null;
 const ioLabel = { auto: 'Tự nhận diện', stdio: 'Bàn phím/màn hình (stdin/stdout)', file: 'Tệp' };
+
+try {
+  splitMode = localStorage.getItem('lcoj_split') === '1';
+} catch (e) { splitMode = false; }
 
 function tickClock() {
   const el = document.getElementById('clock');
@@ -109,18 +216,57 @@ function tickClock() {
   else el.textContent = 'Đang diễn ra';
 }
 
+function updateSummaryStrip() {
+  const totalTasks = tasks.length;
+  let acCount = 0, sumScore = 0, sumMax = 0, sumTries = 0;
+  for (const t of tasks) {
+    const b = Number(t.best) || 0;
+    const m = Number(t.max_score) || 0;
+    sumScore += b;
+    sumMax += m;
+    sumTries += Number(t.tries) || 0;
+    if (m > 0 && b >= m - 0.001) acCount++;
+  }
+  document.getElementById('kpiAc').textContent = acCount + ' / ' + totalTasks;
+  document.getElementById('kpiAcSub').textContent = totalTasks ? Math.round((acCount / totalTasks) * 100) + '% số bài hoàn thành' : 'Chưa có bài nào';
+  document.getElementById('kpiScore').textContent = sumScore.toFixed(2);
+  document.getElementById('kpiScoreSub').textContent = 'trên tổng ' + sumMax.toFixed(2) + ' điểm';
+  document.getElementById('kpiTries').textContent = String(sumTries);
+}
+
 async function loadTasks() {
   const d = await api('/api/tasks');
   contest = d.contest; serverSkew = d.server_now - Date.now() / 1000;
   document.getElementById('contestName').textContent = contest.name;
   document.getElementById('notStarted').classList.toggle('hidden', d.started !== false);
   tasks = d.tasks;
+  updateSummaryStrip();
+  const jump = document.getElementById('taskJump');
+  jump.innerHTML = tasks.map(t => '<option value="' + t.id + '">' + esc(t.code) + ' - ' + esc(t.title) + '</option>').join('');
+  if (current) jump.value = String(current.id);
+
   const tb = document.querySelector('#taskTable tbody');
-  tb.innerHTML = tasks.map(t =>
-    '<tr class="clickable ' + (current && current.id === t.id ? 'selected' : '') + '" data-id="' + t.id + '">' +
-    '<td><b>' + esc(t.code) + '</b><br><span class="muted">' + esc(t.title) + '</span></td>' +
-    '<td style="text-align:right">' + (t.best || 0).toFixed(2) + ' / ' + t.max_score + '<br><span class="muted">' + t.tries + ' lần nộp</span></td></tr>'
-  ).join('') || '<tr><td class="muted">Chưa có bài nào.</td></tr>';
+  tb.innerHTML = tasks.map(t => {
+    const best = Number(t.best) || 0;
+    const max = Number(t.max_score) || 100;
+    const pct = max > 0 ? Math.min(100, Math.round((best / max) * 100)) : 0;
+    const barCls = pct >= 100 ? 'full' : (pct > 0 ? 'part' : '');
+    const statusPill = pct >= 100
+      ? '<span class="pill ok">Hoàn thành</span>'
+      : (pct > 0 ? '<span class="pill warn">Có điểm</span>' : (t.tries > 0 ? '<span class="pill bad">Chưa đạt</span>' : '<span class="pill">Chưa nộp</span>'));
+    return '<tr class="clickable ' + (current && current.id === t.id ? 'selected' : '') + '" data-id="' + t.id + '">' +
+      '<td><div style="font-size:15px"><b>' + esc(t.code) + '</b> &mdash; ' + esc(t.title) + '</div>' +
+        '<div class="task-chips">' +
+          '<span class="task-chip">' + fmtLimitMs(t.time_limit_ms) + '</span>' +
+          '<span class="task-chip">' + Math.round(t.memory_limit_kb / 1024) + ' MB</span>' +
+          '<span class="task-chip">' + (t.scoring_mode === 'subtask' ? 'Subtask' : 'Từng test') + '</span>' +
+          statusPill +
+        '</div></td>' +
+      '<td style="text-align:right;white-space:nowrap"><b>' + best.toFixed(2) + '</b> / ' + max +
+        '<span class="score-bar ' + barCls + '"><i style="width:' + pct + '%"></i></span>' +
+        '<br><span class="muted" style="font-size:12px">' + t.tries + ' lần nộp</span></td>' +
+      '<td style="text-align:center"><button type="button" class="secondary" style="padding:5px 12px">Làm bài</button></td></tr>';
+  }).join('') || '<tr><td colspan="3" class="muted">Chưa có bài nào.</td></tr>';
   tb.querySelectorAll('tr.clickable').forEach(tr => tr.onclick = () => selectTask(+tr.dataset.id));
   tickClock();
 }
@@ -166,8 +312,6 @@ function renderStatement(t) {
   const samples = (t.samples && t.samples.length)
     ? t.samples
     : [{ input: t.sample_input != null ? t.sample_input : '', output: t.sample_output != null ? t.sample_output : '', note: '' }];
-  const sampleIn = samples[0] ? samples[0].input : '';
-  const sampleOut = samples[0] ? samples[0].output : '';
   const hasSamples = samples.some(s => ((s.input || '').trim() || (s.output || '').trim()));
   if (hasSamples) {
     parts.push('<div class="stmt-section"><h3>Sample</h3>');
@@ -218,10 +362,6 @@ function renderStatement(t) {
   } else if (!stmtText) {
     parts.push('<p class="muted">Bài này chưa có đề.</p>');
   }
-
-  if (!stmtText && !t.input_spec && !t.output_spec && !(sampleIn && sampleIn.trim()) && !t.note_text) {
-    // da hien loi o tren
-  }
   return parts.join('');
 }
 
@@ -237,7 +377,8 @@ function renderTaskInfo(t) {
     rows.push(['Input', t.io_mode === 'file' ? t.input_file : 'stdin / ' + t.input_file]);
     rows.push(['Output', t.io_mode === 'file' ? t.output_file : 'stdout / ' + t.output_file]);
   }
-  rows.push(['Ngôn ngữ cho phép', 'C++, Python']);
+  rows.push(['Cách tính điểm', t.scoring_mode === 'subtask' ? 'Gom nhóm Subtask (IOI/VOI)' : 'Tính theo từng test']);
+  rows.push(['Ngôn ngữ cho phép', 'C++17, Python 3']);
   const icons = {
     'Điểm số (Points)': 'M4 4h16v6H4zM4 14h16v6H4z',
     'Thời gian (Time limit)': 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5h-2v6l5 3 1-1.7-4-2.3z',
@@ -253,19 +394,73 @@ function renderTaskInfo(t) {
   ).join('');
 }
 
+function applySplitLayout() {
+  const layout = document.getElementById('problemLayout');
+  const toggleBtn = document.getElementById('splitToggle');
+  const tabsBar = document.getElementById('splitTabsBar');
+  const splitWs = document.getElementById('splitWorkspace');
+  const classicBottom = document.getElementById('classicBottom');
+  const submitPane = document.getElementById('submitPane');
+  const subPane = document.getElementById('subPane');
+  const detailPane = document.getElementById('detailPane');
+  const infoCard = document.getElementById('infoSideCard');
+
+  layout.classList.toggle('split-mode', splitMode);
+  toggleBtn.textContent = splitMode ? 'Chế độ rộng (Classic)' : 'Chia đôi màn hình (Split)';
+  tabsBar.classList.toggle('hidden', !splitMode);
+
+  if (splitMode) {
+    splitWs.appendChild(submitPane);
+    splitWs.appendChild(subPane);
+    splitWs.appendChild(detailPane);
+    applyWsTab(activeWsTab);
+  } else {
+    classicBottom.appendChild(submitPane);
+    classicBottom.appendChild(subPane);
+    classicBottom.appendChild(detailPane);
+    if (current) {
+      submitPane.classList.remove('hidden');
+      subPane.classList.remove('hidden');
+    }
+    infoCard.classList.remove('hidden');
+  }
+}
+
+function applyWsTab(tab) {
+  activeWsTab = tab;
+  document.querySelectorAll('#splitTabsBar button[data-ws]').forEach(b =>
+    b.classList.toggle('active', b.dataset.ws === tab));
+  if (!splitMode) return;
+  document.getElementById('submitPane').classList.toggle('hidden', tab !== 'code');
+  document.getElementById('subPane').classList.toggle('hidden', tab !== 'subs');
+  document.getElementById('detailPane').classList.toggle('hidden', tab !== 'subs' || !document.getElementById('detailPane').innerHTML.trim());
+  document.getElementById('infoSideCard').classList.toggle('hidden', tab !== 'info');
+}
+
+document.querySelectorAll('#splitTabsBar button[data-ws]').forEach(b => {
+  b.onclick = () => applyWsTab(b.dataset.ws);
+});
+
+document.getElementById('splitToggle').onclick = () => {
+  splitMode = !splitMode;
+  try { localStorage.setItem('lcoj_split', splitMode ? '1' : '0'); } catch (e) {}
+  applySplitLayout();
+};
+
 function selectTask(id) {
   current = tasks.find(t => t.id === id);
   if (!current) return;
   const t = current;
-  document.getElementById('taskListPane').classList.add('hidden');
-  document.getElementById('problemLayout').classList.remove('hidden');
+  document.getElementById('taskListView').classList.add('hidden');
+  document.getElementById('problemWrap').classList.remove('hidden');
+  document.getElementById('taskJump').value = String(t.id);
   document.getElementById('stmtPane').innerHTML = renderStatement(t);
   if (window.lcojRenderMath) window.lcojRenderMath(document.getElementById('stmtPane'));
   document.getElementById('taskInfo').innerHTML = renderTaskInfo(t);
-  document.getElementById('submitPane').classList.remove('hidden');
-  document.getElementById('subPane').classList.remove('hidden');
+  document.getElementById('detailPane').innerHTML = '';
   document.getElementById('detailPane').classList.add('hidden');
   document.getElementById('adminNotice').classList.toggle('hidden', !me || me.role !== 'admin');
+  applySplitLayout();
   const toggle = document.getElementById('togglePdf');
   if (toggle) toggle.onclick = () => {
     const m = document.getElementById('stmtMedia');
@@ -283,41 +478,78 @@ function selectTask(id) {
 }
 
 function backToList() {
-  document.getElementById('problemLayout').classList.add('hidden');
-  document.getElementById('taskListPane').classList.remove('hidden');
+  document.getElementById('problemWrap').classList.add('hidden');
+  document.getElementById('taskListView').classList.remove('hidden');
   current = null;
   if (typeof f1SetTask === 'function') f1SetTask(null);
   loadTasks();
 }
 document.getElementById('backToList').onclick = (ev) => { ev.preventDefault(); backToList(); };
-// Nhan thuong hieu LCOJ-Judge: thoat chi tieu / nop bai, quay danh sach bai thi cuon len dau trang.
+document.getElementById('backToListTop').onclick = () => backToList();
+document.getElementById('taskJump').onchange = (ev) => selectTask(+ev.target.value);
+
+// Nhan thuong hieu LCOJ-Judge: thoat chi tiet / nop bai, quay danh sach bai thi cuon len dau trang.
 document.getElementById('brandBtn').onclick = () => {
   backToList();
   document.getElementById('detailPane').classList.add('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 document.getElementById('jumpSubmit').onclick = () => {
+  if (splitMode) { applyWsTab('code'); }
   document.getElementById('submitPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  setTimeout(() => document.getElementById('code').focus(), 350);
+  setTimeout(() => document.getElementById('code').focus(), 200);
 };
 document.getElementById('linkAllSubs').onclick = (ev) => {
   ev.preventDefault();
+  if (splitMode) { applyWsTab('subs'); }
   document.getElementById('subPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
+
+/* Nhac nhe khi ngon ngu duoc chon khong khop voi ma nguon (tranh nop nham C++ thanh Python). */
+function checkLangMismatch() {
+  const warn = document.getElementById('langWarn');
+  const lang = document.getElementById('lang').value;
+  const code = document.getElementById('code').value || '';
+  if (lang === 'python' && (/#\s*include\s*</.test(code) || /\bint\s+main\s*\(/.test(code))) {
+    warn.innerHTML = 'Mã nguồn có dấu hiệu là <b>C++</b> nhưng bạn đang chọn <b>Python 3</b>. ' +
+      '<button type="button" class="secondary" style="padding:3px 9px;margin-left:6px" id="fixLangBtn">Đổi sang C++17</button>';
+    warn.classList.remove('hidden');
+    document.getElementById('fixLangBtn').onclick = () => {
+      document.getElementById('lang').value = 'cpp';
+      if (typeof f1SetLang === 'function') f1SetLang('cpp');
+      checkLangMismatch();
+    };
+  } else if (lang === 'cpp' && !/#\s*include/.test(code) && /^\s*(def\s+\w+\s*\(|import\s+\w+|from\s+\w+\s+import|print\s*\()/m.test(code)) {
+    warn.innerHTML = 'Mã nguồn có dấu hiệu là <b>Python 3</b> nhưng bạn đang chọn <b>C++17</b>. ' +
+      '<button type="button" class="secondary" style="padding:3px 9px;margin-left:6px" id="fixLangBtn">Đổi sang Python 3</button>';
+    warn.classList.remove('hidden');
+    document.getElementById('fixLangBtn').onclick = () => {
+      document.getElementById('lang').value = 'python';
+      if (typeof f1SetLang === 'function') f1SetLang('python');
+      checkLangMismatch();
+    };
+  } else {
+    warn.classList.add('hidden');
+  }
+}
+document.getElementById('code').addEventListener('input', checkLangMismatch);
+document.getElementById('lang').addEventListener('change', checkLangMismatch);
 
 async function loadSubs() {
   if (!current) return;
   const rows = await api('/api/submissions?task_id=' + current.id);
+  const cnt = document.getElementById('wsSubCount');
+  if (cnt) cnt.textContent = String(rows.length);
   const tb = document.querySelector('#subTable tbody');
   tb.innerHTML = rows.map(s =>
     '<tr class="clickable" data-id="' + s.id + '"><td>' + s.id + '</td><td>' + fmtDate(s.created_ts) + '</td><td>' + esc(s.language) + '</td>' +
     '<td>' + badge(s.status) + ((s.status === 'RUNNING' || s.status === 'PENDING') ? ' ' + s.progress_done + '/' + s.progress_total : '') + '</td>' +
-    '<td>' + s.score.toFixed(2) + '</td><td>' + s.time_ms + ' ms</td><td>' + s.memory_kb + ' KB</td><td>' + esc(s.io_used) + '</td></tr>'
+    '<td><b>' + s.score.toFixed(2) + '</b></td><td>' + s.time_ms + ' ms</td><td>' + s.memory_kb + ' KB</td><td>' + esc(s.io_used) + '</td></tr>'
   ).join('') || '<tr><td colspan="8" class="muted">Chưa nộp bài nào.</td></tr>';
   tb.querySelectorAll('tr.clickable').forEach(tr => tr.onclick = () => showDetail(+tr.dataset.id));
 }
 
-// Bang tong hop diem tung Subtask (che do chom nhom IOI/VOI) - hien phia tren chi tiet tung test.
+// Bang tong hop diem tung Subtask (che do gom nhom IOI/VOI) - hien phia tren chi tiet tung test.
 function subtaskSummaryHtml(d) {
   if (d.scoring_mode !== 'subtask' || !d.results || !d.results.length) return '';
   const groups = new Map();
@@ -334,8 +566,8 @@ function subtaskSummaryHtml(d) {
     const g = groups.get(k);
     const full = d.max_score * g.weight / 100.0;
     const line = (g.ac === g.total)
-      ? 'Đạt ' + full.toFixed(2) + '/' + full.toFixed(2) + ' điểm (' + g.ac + '/' + g.total + ' test)'
-      : '0.00/' + full.toFixed(2) + ' điểm - Dừng/Sai tại Test #' + g.firstFail;
+      ? '<span class="okmsg">Đạt ' + full.toFixed(2) + '/' + full.toFixed(2) + ' điểm (' + g.ac + '/' + g.total + ' test)</span>'
+      : '<span class="err">0.00/' + full.toFixed(2) + ' điểm - Dừng/Sai tại Test #' + g.firstFail + '</span>';
     html += '<tr><td><b>Subtask ' + g.subtask + ' (' + g.weight + '%)</b></td><td>' + line + '</td></tr>';
   }
   return html + '</tbody></table>';
@@ -344,7 +576,8 @@ function subtaskSummaryHtml(d) {
 async function showDetail(id) {
   const d = await api('/api/submissions/' + id);
   const s = d.submission;
-  let html = '<h3>Bài nộp #' + s.id + ' ' + badge(s.status) + ' - ' + s.score.toFixed(2) + ' điểm</h3>';
+  let html = '<div class="card-head"><h3>Bài nộp #' + s.id + ' ' + badge(s.status) + ' &mdash; ' + s.score.toFixed(2) + ' điểm</h3>' +
+    '<span class="muted" style="font-size:12.5px">' + esc(verdictTitle(s.status)) + '</span></div>';
   if (d.compile_log) html += '<p><b>Thông báo biên dịch / hệ thống</b></p><pre class="log">' + esc(d.compile_log) + '</pre>';
   html += subtaskSummaryHtml(d);
   if (d.results.length) {
@@ -356,6 +589,8 @@ async function showDetail(id) {
   const pane = document.getElementById('detailPane');
   pane.innerHTML = html;
   pane.classList.remove('hidden');
+  if (splitMode) applyWsTab('subs');
+  pane.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 document.getElementById('codeFile').onchange = async (ev) => {
@@ -365,6 +600,7 @@ document.getElementById('codeFile').onchange = async (ev) => {
   if (/\.py$/i.test(f.name)) document.getElementById('lang').value = 'python';
   else if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) document.getElementById('lang').value = 'cpp';
   if (codeEditor) codeEditor.renderLines();
+  checkLangMismatch();
 };
 
 // Keo-tha tep ma nguon vao khung nop bai.
@@ -375,6 +611,7 @@ attachDropzone(document.getElementById('code'), document.getElementById('codeHin
     if (/\.py$/i.test(f.name)) document.getElementById('lang').value = 'python';
     else if (/\.(cpp|cc|cxx|c)$/i.test(f.name)) document.getElementById('lang').value = 'cpp';
     if (codeEditor) codeEditor.renderLines();
+    checkLangMismatch();
   });
 
 async function doSubmit() {
@@ -392,6 +629,107 @@ async function doSubmit() {
   } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
 }
 document.getElementById('submitBtn').onclick = doSubmit;
+
+/* ---- Modal Tai khoan thi sinh (Doi mat khau + Thong tin ca nhan) ---- */
+let publicSchools = [];
+async function openAccountModal() {
+  if (!me) return;
+  document.getElementById('am_old').value = '';
+  document.getElementById('am_new').value = '';
+  document.getElementById('am_new2').value = '';
+  document.getElementById('am_pw_msg').textContent = '';
+  document.getElementById('am_prof_msg').textContent = '';
+
+  // Tai lai /api/me va danh sach truong de cap nhat quyen allow_profile_edit moi nhat.
+  try {
+    const [freshMe, schools] = await Promise.all([api('/api/me'), api('/api/schools')]);
+    me = freshMe;
+    publicSchools = schools || [];
+  } catch (e) {}
+
+  document.getElementById('am_sbd').value = me.username || '';
+  document.getElementById('am_full').value = me.full_name || '';
+  document.getElementById('am_class').value = me.class_name || '';
+  const sel = document.getElementById('am_school');
+  sel.innerHTML = ['<option value="">-- Chưa chọn --</option>'].concat(
+    publicSchools.map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>')
+  ).join('');
+  sel.value = me.school_id ? String(me.school_id) : '';
+
+  const canEdit = !!(me.allow_profile_edit || me.role === 'admin');
+  document.getElementById('am_prof_locked').classList.toggle('hidden', canEdit);
+  document.getElementById('am_full').disabled = !canEdit;
+  document.getElementById('am_class').disabled = !canEdit;
+  document.getElementById('am_school').disabled = !canEdit;
+  document.getElementById('am_prof_save').classList.toggle('hidden', !canEdit);
+
+  document.getElementById('acctModal').classList.remove('hidden');
+}
+
+document.getElementById('accountBtn').onclick = openAccountModal;
+document.getElementById('acctClose').onclick = () => document.getElementById('acctModal').classList.add('hidden');
+document.getElementById('acctModal').addEventListener('click', (ev) => {
+  if (ev.target === document.getElementById('acctModal')) document.getElementById('acctModal').classList.add('hidden');
+});
+document.querySelectorAll('#acctTabs button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#acctTabs button').forEach(x => x.classList.toggle('active', x === b));
+    document.getElementById('acctPanePwd').classList.toggle('hidden', b.dataset.atab !== 'pwd');
+    document.getElementById('acctPaneProfile').classList.toggle('hidden', b.dataset.atab !== 'profile');
+  };
+});
+
+document.getElementById('am_pw_save').onclick = async () => {
+  const msg = document.getElementById('am_pw_msg');
+  const current_password = document.getElementById('am_old').value;
+  const new_password = document.getElementById('am_new').value;
+  const new2 = document.getElementById('am_new2').value;
+  if (new_password !== new2) {
+    msg.className = 'err'; msg.textContent = 'Mật khẩu nhập lại không khớp';
+    return;
+  }
+  msg.className = 'muted'; msg.textContent = 'Đang cập nhật...';
+  try {
+    await api('/api/me/password', { json: { current_password, new_password } });
+    msg.className = 'okmsg'; msg.textContent = 'Đã đổi mật khẩu thành công!';
+    document.getElementById('am_old').value = '';
+    document.getElementById('am_new').value = '';
+    document.getElementById('am_new2').value = '';
+  } catch (e) {
+    msg.className = 'err'; msg.textContent = e.message;
+  }
+};
+
+document.getElementById('am_prof_save').onclick = async () => {
+  const msg = document.getElementById('am_prof_msg');
+  msg.className = 'muted'; msg.textContent = 'Đang lưu...';
+  try {
+    const r = await api('/api/me/profile', {
+      method: 'PUT',
+      json: {
+        full_name: document.getElementById('am_full').value,
+        class_name: document.getElementById('am_class').value,
+        school_id: document.getElementById('am_school').value ? +document.getElementById('am_school').value : null,
+      }
+    });
+    me.full_name = r.full_name;
+    me.class_name = r.class_name;
+    me.school_id = r.school_id;
+    renderWho();
+    msg.className = 'okmsg'; msg.textContent = 'Đã lưu thông tin cá nhân!';
+  } catch (e) {
+    msg.className = 'err'; msg.textContent = e.message;
+  }
+};
+
+function renderWho() {
+  if (!me) return;
+  const el = document.getElementById('who');
+  el.textContent = me.username + (me.full_name ? ' - ' + me.full_name : '');
+  if (me.role === 'admin') {
+    el.innerHTML += ' (<a href="/admin">Trang giáo viên</a>)';
+  }
+}
 
 function openSocket() {
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -414,6 +752,13 @@ async function loadRuntimeMode() {
     const r = await fetch('/api/runtime');
     if (!r.ok) return 'offline';
     const d = await r.json();
+    runtimeInfo = d;
+    const sub = document.getElementById('kpiModeSub');
+    if (sub) {
+      sub.textContent = d.mode === 'online'
+        ? ('Chế độ Online' + (d.cooldown_secs > 0 ? ' (nghỉ ' + d.cooldown_secs + 's/lần nộp)' : ''))
+        : 'Chế độ Offline (LAN phòng máy)';
+    }
     return d.mode === 'online' ? 'online' : 'offline';
   } catch (e) { return 'offline'; }
 }
@@ -459,15 +804,16 @@ async function startProctor() {
 
 requireLogin(document.getElementById('login'), null, async (user) => {
   me = user;
-  document.getElementById('who').textContent = user.username + (user.full_name ? ' - ' + user.full_name : '');
+  renderWho();
+  document.getElementById('accountBtn').classList.remove('hidden');
   document.getElementById('logout').classList.remove('hidden');
   document.getElementById('main').classList.remove('hidden');
   await loadTasks();
+  loadRuntimeMode();
   setInterval(tickClock, 1000);
   openSocket();
   if (typeof mountF1Hud === 'function') mountF1Hud(user);
   if (user.role === 'student') startProctor();
-  else document.getElementById('who').innerHTML += ' (<a href="/admin">trang giáo viên</a>)';
 });
 </script>
 </body>

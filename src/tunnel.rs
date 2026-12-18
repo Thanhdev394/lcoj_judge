@@ -45,6 +45,19 @@ pub struct TunnelState {
     pub last_death: Option<Instant>,
     /// Supervisor da duoc khoi dong (chi spawn 1 lan cho toan bo song cua app).
     pub supervisor_running: bool,
+    /// Cau hinh dong bo cong vao co dinh qua GitHub Pages + Firebase RTDB.
+    pub firebase_url: String,
+    pub firebase_room: String,
+    pub firebase_secret: String,
+    pub portal_base_url: String,
+    /// Trang thai dong bo Firebase: "" | "synced" | "offline" | "error: ..."
+    pub firebase_status: String,
+    /// Lan dong bo Firebase thanh cong gan nhat (epoch giay).
+    pub firebase_last_sync: i64,
+    /// Moc thoi gian gui heartbeat Firebase gan nhat.
+    pub last_fb_push: Option<Instant>,
+    /// URL gan nhat da day len Firebase (de day ngay lap tuc khi URL thay doi).
+    pub last_fb_url: String,
 }
 
 impl TunnelState {
@@ -63,7 +76,33 @@ impl TunnelState {
             allow_spawn: false,
             last_death: None,
             supervisor_running: false,
+            firebase_url: String::new(),
+            firebase_room: String::new(),
+            firebase_secret: String::new(),
+            portal_base_url: String::new(),
+            firebase_status: String::new(),
+            firebase_last_sync: 0,
+            last_fb_push: None,
+            last_fb_url: String::new(),
         }
+    }
+
+    pub fn with_firebase(
+        mut self,
+        firebase_url: &str,
+        firebase_room: &str,
+        firebase_secret: &str,
+        portal_base_url: &str,
+    ) -> Self {
+        self.firebase_url = firebase_url.trim().trim_end_matches('/').to_string();
+        self.firebase_room = sanitize_room(firebase_room);
+        self.firebase_secret = firebase_secret.trim().to_string();
+        self.portal_base_url = portal_base_url.trim().to_string();
+        self
+    }
+
+    pub fn static_portal_url(&self) -> Option<String> {
+        build_static_portal_link(&self.portal_base_url, &self.firebase_url, &self.firebase_room)
     }
 }
 
@@ -76,6 +115,162 @@ impl Drop for TunnelState {
 }
 
 pub type TunnelShared = Arc<Mutex<TunnelState>>;
+
+/// Lam sach ma phong Firebase (chi giu chu cai, so, `_`, `-`).
+pub fn sanitize_room(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(64)
+        .collect()
+}
+
+fn percent_encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// Tao link co dinh dang GitHub Pages: `<portal_base_url>?fb=<encoded_fb>&room=<room>`.
+pub fn build_static_portal_link(portal_base: &str, firebase_url: &str, room: &str) -> Option<String> {
+    let base = portal_base.trim();
+    let fb = firebase_url.trim().trim_end_matches('/');
+    let rm = sanitize_room(room);
+    if base.is_empty() || fb.is_empty() || rm.is_empty() {
+        return None;
+    }
+    let sep = if base.contains('?') { '&' } else { '?' };
+    Some(format!(
+        "{base}{sep}fb={}&room={rm}",
+        percent_encode_uri_component(fb)
+    ))
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Day trang thai phong thi len Firebase RTDB (`<fb>/rooms/<room>/portal.json`) bang `curl -K -`
+/// de khong phai nhung OpenSSL vao binary cross-compile va KHONG lo `auth` secret tren command line.
+pub async fn push_firebase_portal(
+    firebase_url: &str,
+    room: &str,
+    secret: &str,
+    online: bool,
+    target_url: &str,
+) -> Result<(), String> {
+    let fb = firebase_url.trim().trim_end_matches('/');
+    let rm = sanitize_room(room);
+    if fb.is_empty() || rm.is_empty() {
+        return Ok(());
+    }
+    if !(fb.starts_with("https://") || fb.starts_with("http://127.0.0.1") || fb.starts_with("http://localhost")) {
+        return Err("firebase_url phai bat dau bang https://".into());
+    }
+    let mut endpoint = format!("{fb}/rooms/{rm}/portal.json");
+    if !secret.trim().is_empty() {
+        endpoint.push_str("?auth=");
+        endpoint.push_str(&percent_encode_uri_component(secret.trim()));
+    }
+    let payload = serde_json::json!({
+        "online": online,
+        "url": if online { target_url } else { "" },
+        "updated_at": unix_now(),
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+    .to_string();
+
+    let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = tokio::process::Command::new(curl_bin);
+    cmd.args([
+        "-sS",
+        "-f",
+        "--max-time",
+        "8",
+        "-X",
+        "PUT",
+        "-H",
+        "Content-Type: application/json",
+        "-d",
+        &payload,
+        "-K",
+        "-",
+    ]);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.stdin(std::process::Stdio::piped());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("khong chay duoc {curl_bin}: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        let escaped_url = endpoint.replace('\\', "\\\\").replace('"', "\\\"");
+        let cfg_line = format!("url = \"{escaped_url}\"\n");
+        let _ = stdin.write_all(cfg_line.as_bytes()).await;
+    }
+    let out = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("loi cho {curl_bin}: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("curl tra ma {:?}", out.status.code())
+        } else {
+            err.chars().take(240).collect()
+        });
+    }
+    Ok(())
+}
+
+/// Cap nhat Firebase ngay lap tuc theo trang thai hien tai cua TunnelShared.
+pub async fn sync_firebase_now(tunnel: &TunnelShared) {
+    let params = {
+        let Ok(st) = tunnel.lock() else { return };
+        if st.firebase_url.is_empty() || st.firebase_room.is_empty() {
+            return;
+        }
+        let online = st.mode == "online" && !st.public_url.is_empty();
+        (
+            st.firebase_url.clone(),
+            st.firebase_room.clone(),
+            st.firebase_secret.clone(),
+            online,
+            st.public_url.clone(),
+        )
+    };
+    let (fb, room, secret, online, url) = params;
+    let res = push_firebase_portal(&fb, &room, &secret, online, &url).await;
+    if let Ok(mut st) = tunnel.lock() {
+        st.last_fb_push = Some(Instant::now());
+        match res {
+            Ok(()) => {
+                st.firebase_status = if online { "synced".into() } else { "offline".into() };
+                st.firebase_last_sync = unix_now();
+                st.last_fb_url = if online { url } else { String::new() };
+            }
+            Err(e) => {
+                st.firebase_status = format!("error: {e}");
+            }
+        }
+    }
+}
 
 fn close_job(job: Option<isize>) {
     #[cfg(windows)]
@@ -167,29 +362,52 @@ pub async fn start(tunnel: TunnelShared, port: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// Dung tunnel: dong Job Object (kill ca cloudflared) va dat lai trang thai.
+/// Dung tunnel: dong Job Object (kill ca cloudflared), danh dau Firebase offline va dat lai trang thai.
 pub async fn stop(tunnel: &TunnelShared) {
-    let mut st = match tunnel.lock() {
-        Ok(g) => g,
-        Err(_) => return,
+    let fb_cfg = {
+        let mut st = match tunnel.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        st.allow_spawn = false;
+        st.running = false;
+        st.status = "stopped".into();
+        st.public_url.clear();
+        st.pid = None;
+        st.using_fallback = false;
+        st.last_death = None;
+        st.last_fb_url.clear();
+        close_job(st.job.take());
+        if !st.firebase_url.is_empty() && !st.firebase_room.is_empty() {
+            Some((
+                st.firebase_url.clone(),
+                st.firebase_room.clone(),
+                st.firebase_secret.clone(),
+            ))
+        } else {
+            None
+        }
     };
-    st.allow_spawn = false;
-    st.running = false;
-    st.status = "stopped".into();
-    st.public_url.clear();
-    st.pid = None;
-    st.using_fallback = false;
-    st.last_death = None;
-    close_job(st.job.take());
+    if let Some((fb, room, secret)) = fb_cfg {
+        let res = push_firebase_portal(&fb, &room, &secret, false, "").await;
+        if let Ok(mut st) = tunnel.lock() {
+            st.last_fb_push = Some(Instant::now());
+            st.firebase_status = match res {
+                Ok(()) => "offline".into(),
+                Err(e) => format!("error: {e}"),
+            };
+        }
+    }
 }
 
-/// Supervisor duy nhat: poll moi 500ms, spawn/kiem tra theo trang thai.
+/// Supervisor duy nhat: poll moi 500ms, spawn/kiem tra theo trang thai va gui heartbeat Firebase moi 10s.
 /// Khong bao gio exit - song ngang voi app (guard supervisor_running).
 async fn poll_loop(tunnel: TunnelShared, port: u16) {
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         // --- Quyet dinh theo trang thai (giu lock ngan) ---
-        let do_spawn;
+        let mut do_spawn = false;
+        let mut need_fb_sync = false;
         {
             let mut st = match tunnel.lock() {
                 Ok(g) => g,
@@ -205,36 +423,52 @@ async fn poll_loop(tunnel: TunnelShared, port: u16) {
                 }
                 continue;
             }
-            if st.running || !st.allow_spawn {
-                continue;
-            }
-            // Dang offline... khong - dang online nhung chay chua co.
-            if !cloudflared_exists() {
-                st.status = "missing".into();
-                st.message = format!(
-                    "Khong tim thay {} - dat cloudflared.exe cung thu muc voi lcoj-judge.exe.",
-                    cloudflared_path().display()
-                );
-                st.allow_spawn = false;
-                continue;
-            }
-            // Cho 3 giay sau khi cloudflared vua chet truoc khi ket noi lai.
-            if let Some(d) = st.last_death {
-                if d.elapsed() < Duration::from_secs(3) {
-                    if st.status != "reconnecting" {
-                        st.status = "reconnecting".into();
-                        st.message = "Mat ket noi, khoi dong lai sau 3 giay...".into();
-                    }
-                    continue;
+            if !st.firebase_url.is_empty() && !st.firebase_room.is_empty() && !st.public_url.is_empty() {
+                let url_changed = st.public_url != st.last_fb_url;
+                let due = st
+                    .last_fb_push
+                    .map(|t| t.elapsed() >= Duration::from_secs(10))
+                    .unwrap_or(true);
+                if url_changed || due {
+                    need_fb_sync = true;
                 }
-                st.last_death = None;
             }
-            st.status = "starting".into();
-            st.using_fallback = st.token.trim().is_empty();
-            if !st.using_fallback {
-                st.public_url = st.configured_url.clone();
+            if !st.running && st.allow_spawn {
+                if !cloudflared_exists() {
+                    st.status = "missing".into();
+                    st.message = format!(
+                        "Khong tim thay {} - dat cloudflared.exe cung thu muc voi lcoj-judge.exe.",
+                        cloudflared_path().display()
+                    );
+                    st.allow_spawn = false;
+                } else if let Some(d) = st.last_death {
+                    if d.elapsed() < Duration::from_secs(3) {
+                        if st.status != "reconnecting" {
+                            st.status = "reconnecting".into();
+                            st.message = "Mat ket noi, khoi dong lai sau 3 giay...".into();
+                        }
+                    } else {
+                        st.last_death = None;
+                        st.status = "starting".into();
+                        st.using_fallback = st.token.trim().is_empty();
+                        if !st.using_fallback {
+                            st.public_url = st.configured_url.clone();
+                        }
+                        do_spawn = true;
+                    }
+                } else {
+                    st.status = "starting".into();
+                    st.using_fallback = st.token.trim().is_empty();
+                    if !st.using_fallback {
+                        st.public_url = st.configured_url.clone();
+                    }
+                    do_spawn = true;
+                }
             }
-            do_spawn = true;
+        }
+
+        if need_fb_sync {
+            sync_firebase_now(&tunnel).await;
         }
         if !do_spawn {
             continue;
@@ -430,5 +664,20 @@ mod tests {
         assert!(!st.running);
         assert!(!st.allow_spawn);
         assert_eq!(st.status, "stopped");
+    }
+
+    #[test]
+    fn builds_static_portal_link_like_github_pages_firebase() {
+        let link = build_static_portal_link(
+            "https://dttlc1.github.io/lcoj/",
+            "https://hsgthcs-876a9-default-rtdb.asia-southeast1.firebasedatabase.app/",
+            "hsg_thcs_2026",
+        );
+        assert_eq!(
+            link.as_deref(),
+            Some("https://dttlc1.github.io/lcoj/?fb=https%3A%2F%2Fhsgthcs-876a9-default-rtdb.asia-southeast1.firebasedatabase.app&room=hsg_thcs_2026")
+        );
+        assert_eq!(sanitize_room("hsg_2026/../bad!"), "hsg_2026bad");
+        assert_eq!(build_static_portal_link("", "https://a.firebaseio.com", "r"), None);
     }
 }

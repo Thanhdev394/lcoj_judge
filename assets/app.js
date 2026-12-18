@@ -77,8 +77,55 @@ function fmtBytes(n) {
   return (n / 1048576).toFixed(1) + ' MB';
 }
 
+const VERDICT_TITLES = {
+  AC: 'Chính xác hoàn toàn (Accepted)',
+  PARTIAL: 'Đạt điểm thành phần (Partial)',
+  WA: 'Sai kết quả (Wrong Answer)',
+  TLE: 'Quá thời gian chạy (Time Limit Exceeded)',
+  MLE: 'Quá giới hạn bộ nhớ (Memory Limit Exceeded)',
+  OLE: 'Quá dung lượng xuất (Output Limit Exceeded)',
+  RTE: 'Lỗi khi chạy chương trình (Runtime Error)',
+  RE: 'Lỗi khi chạy chương trình (Runtime Error)',
+  CE: 'Lỗi biên dịch mã nguồn (Compile Error)',
+  JE: 'Lỗi bộ chấm bài (Judge Error)',
+  SE: 'Lỗi hệ thống (System Error)',
+  PENDING: 'Đang chờ chấm...',
+  RUNNING: 'Đang chạy bộ test...',
+};
+
+function verdictTitle(status) {
+  return VERDICT_TITLES[status] || status;
+}
+
 function badge(status) {
-  return '<span class="badge ' + esc(status) + '">' + esc(status) + '</span>';
+  const tip = verdictTitle(status);
+  return '<span class="badge ' + esc(status) + '" title="' + esc(tip) + '">' + esc(status) + '</span>';
+}
+
+/* Giao dien Sang / Toi luu trong localStorage (hoat dong 100% offline). */
+function lcojApplyTheme(theme) {
+  const t = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', t);
+  const btn = document.getElementById('themeBtn');
+  if (btn) btn.textContent = t === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối';
+  const tvBtn = document.getElementById('tvModeBtn');
+  if (tvBtn) tvBtn.textContent = t === 'dark' ? 'Chế độ TV: Tối (bấm để sáng)' : 'Chế độ chiếu TV tối';
+}
+function lcojInitTheme() {
+  try {
+    const saved = localStorage.getItem('lcoj_theme');
+    if (saved) lcojApplyTheme(saved);
+  } catch (e) { /* bo qua */ }
+}
+function lcojToggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('lcoj_theme', next); } catch (e) { /* bo qua */ }
+  lcojApplyTheme(next);
+}
+lcojInitTheme();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', lcojInitTheme);
 }
 
 /* Hien form dang nhap trong phan tu `box`; goi onOk(user) khi da dang nhap dung vai tro. */
@@ -90,13 +137,27 @@ async function requireLogin(box, role, onOk) {
     onOk(me);
     return;
   } catch (e) { /* hien form */ }
+  const isAdminPage = role === 'admin';
   box.classList.remove('hidden');
   box.innerHTML =
-    '<div class="card loginbox"><h2>Đăng nhập</h2>' +
-    '<input id="lg_user" placeholder="SBD / Tên đăng nhập" autocomplete="username">' +
-    '<input id="lg_pass" type="password" placeholder="Mật khẩu" autocomplete="current-password">' +
-    '<button id="lg_btn">Đăng nhập</button> <span id="lg_err" class="err"></span></div>';
+    '<div class="card loginbox">' +
+      '<div class="login-head">' +
+        '<img class="login-logo" src="/logo.svg" alt="LCOJ-Judge">' +
+        '<h2>' + (isAdminPage ? 'Đăng nhập Giáo viên' : 'Cổng thi LCOJ-Judge') + '</h2>' +
+        '<p class="login-sub">' + (isAdminPage ? 'Quản lý đề thi, thí sinh và hệ thống chấm bài' : 'Nhập Số báo danh (SBD) và mật khẩu trên phiếu dự thi') + '</p>' +
+      '</div>' +
+      '<div class="field"><label for="lg_user">SBD / Tên đăng nhập</label>' +
+        '<input id="lg_user" placeholder="' + (isAdminPage ? 'admin' : 'Ví dụ: TS01') + '" autocomplete="username"></div>' +
+      '<div class="field"><label for="lg_pass">Mật khẩu</label>' +
+        '<input id="lg_pass" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password"></div>' +
+      '<button id="lg_btn">Đăng nhập</button>' +
+      '<span id="lg_err" class="err"></span>' +
+    '</div>';
   const go = async () => {
+    const btn = document.getElementById('lg_btn');
+    const errEl = document.getElementById('lg_err');
+    errEl.textContent = '';
+    btn.disabled = true;
     try {
       const me = await api('/api/login', { json: {
         username: document.getElementById('lg_user').value,
@@ -107,11 +168,14 @@ async function requireLogin(box, role, onOk) {
       }
       location.reload();
     } catch (e) {
-      document.getElementById('lg_err').textContent = e.message;
+      errEl.textContent = e.message;
+      btn.disabled = false;
     }
   };
   document.getElementById('lg_btn').onclick = go;
+  document.getElementById('lg_user').onkeydown = (ev) => { if (ev.key === 'Enter') document.getElementById('lg_pass').focus(); };
   document.getElementById('lg_pass').onkeydown = (ev) => { if (ev.key === 'Enter') go(); };
+  setTimeout(() => { const u = document.getElementById('lg_user'); if (u) u.focus(); }, 50);
 }
 
 async function doLogout() {
