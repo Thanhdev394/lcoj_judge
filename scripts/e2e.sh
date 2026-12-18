@@ -1384,10 +1384,13 @@ c3=$(curl -s -o "$WORK/cd3.json" -w '%{http_code}' -b "$STUDENT_JAR" \
 [ "$c3" = "200" ] || fail "submit khi offline phai 200 (khong cooldown), got $c3"
 log "offline lai -> submit OK (het cooldown)"
 
-# X8. Trang FE da gan che do + QR (kiem tra static).
-curl -sf "$BASE/" | grep -q 'loadRuntimeMode' || fail "index.html thieu loadRuntimeMode"
-curl -sf "$BASE/admin" | grep -q 'tn_save' || fail "admin.html thieu khui tunnel"
-curl -sf "$BASE/qrcode.js" | grep -q 'LCOJ_QR' || fail "qrcode.js khong duoc phuc vu"
+# X8. Trang FE da gan che do + QR (kiem tra static - luu tep tranh SIGPIPE voi pipefail).
+curl -sf "$BASE/" > "$WORK/index_check.html" || fail "tai index.html that bai"
+curl -sf "$BASE/admin" > "$WORK/admin_check.html" || fail "tai admin.html that bai"
+curl -sf "$BASE/qrcode.js" > "$WORK/qrcode_check.js" || fail "tai qrcode.js that bai"
+grep -q 'loadRuntimeMode' "$WORK/index_check.html" || fail "index.html thieu loadRuntimeMode"
+grep -q 'tn_save' "$WORK/admin_check.html" || fail "admin.html thieu khui tunnel"
+grep -q 'LCOJ_QR' "$WORK/qrcode_check.js" || fail "qrcode.js khong duoc phuc vu"
 log "FE static: proctor conditional + admin tunnel + qrcode.js OK"
 
 # ---------------------------------------------------------------------------
@@ -1484,41 +1487,44 @@ for f in vendor/katex/katex.min.js vendor/katex/katex.min.css \
   [ "$code" = "200" ] || fail "KaTeX $f HTTP $code"
   [ -s "$WORK/katex_asset" ] || fail "KaTeX $f rong"
 done
-curl -sf "$BASE/vendor/katex/katex.min.js" | grep -q "KaTeX" || fail "katex.min.js noi dung sai"
-magic=$(curl -sf "$BASE/vendor/katex/fonts/KaTeX_Main-Regular.woff2" | head -c 4)
+curl -sf "$BASE/vendor/katex/katex.min.js" > "$WORK/katex.min.js" || fail "tai katex.min.js that bai"
+grep -q "KaTeX" "$WORK/katex.min.js" || fail "katex.min.js noi dung sai"
+curl -sf "$BASE/vendor/katex/fonts/KaTeX_Main-Regular.woff2" > "$WORK/katex.woff2" || fail "tai font woff2 that bai"
+magic=$(head -c 4 "$WORK/katex.woff2")
 [ "$magic" = "wOF2" ] || fail "font woff2 sai magic ($magic)"
-curl -sf "$BASE/" | grep -q 'vendor/katex/katex.min.js' || fail "index.html chua nhung katex"
-curl -sf "$BASE/admin" | grep -q 'vendor/katex/katex.min.js' || fail "admin.html chua nhung katex"
-curl -sf "$BASE/app.js" | grep -q 'lcojRenderMath' || fail "app.js thieu lcojRenderMath"
+curl -sf "$BASE/app.js" > "$WORK/app_check.js" || fail "tai app.js that bai"
+curl -sf "$BASE/app.css" > "$WORK/app_check.css" || fail "tai app.css that bai"
+grep -q 'vendor/katex/katex.min.js' "$WORK/index_check.html" || fail "index.html chua nhung katex"
+grep -q 'vendor/katex/katex.min.js' "$WORK/admin_check.html" || fail "admin.html chua nhung katex"
+grep -q 'lcojRenderMath' "$WORK/app_check.js" || fail "app.js thieu lcojRenderMath"
 log "Y4: KaTeX css/js/auto-render/fonts phuc vu 200 + nhung vao HTML OK"
 
 # Y5. F1 Live Telemetry HUD (Antonelli 2026): an mac dinh, hien khi nop bai, 3 che do sector.
-curl -sf "$BASE/" | grep -q 'id="f1hud"' || fail "index.html thieu #f1hud"
-curl -sf "$BASE/" | grep -q 'id="f1hud" class="f1hud" hidden' || fail "HUD khong an mac dinh (hidden)"
-curl -sf "$BASE/" | grep -q 'f1hud-close' || fail "index.html thieu nut x f1hud-close"
-curl -sf "$BASE/" | grep -q 'f1hud-sepline' || fail "index.html thieu duong cyan phan cach"
-curl -sf "$BASE/" | grep -q 'f1OnSubmit' || fail "index.html thieu goi f1OnSubmit khi nop bai"
-curl -sf "$BASE/app.js" | grep -q 'function f1OnSubmit' || fail "app.js thieu f1OnSubmit"
-curl -sf "$BASE/app.js" | grep -q 'function f1Close' || fail "app.js thieu f1Close"
-curl -sf "$BASE/app.js" | grep -q "role === 'admin'" || fail "app.js khong tat HUD cho admin"
-curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-progress' || fail "app.js thieu che do progress n<=1"
-curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-cols' || fail "app.js thieu che do 2..5 cot"
-curl -sf "$BASE/app.js" | grep -q 'f1hud-mode-collapsed' || fail "app.js thieu che do n>5 gon"
-curl -sf "$BASE/app.js" | grep -q 'TEST ' || fail "app.js thieu nhan TEST x/y"
-curl -sf "$BASE/app.js" | grep -q '#a855f7' || fail "app.js thieu mau muc tim sector"
-curl -sf "$BASE/app.js" | grep -q '/ranking' || fail "app.js header khong mo /ranking"
+grep -q 'id="f1hud"' "$WORK/index_check.html" || fail "index.html thieu #f1hud"
+grep -q 'id="f1hud" class="f1hud" hidden' "$WORK/index_check.html" || fail "HUD khong an mac dinh (hidden)"
+grep -q 'f1hud-close' "$WORK/index_check.html" || fail "index.html thieu nut x f1hud-close"
+grep -q 'f1hud-sepline' "$WORK/index_check.html" || fail "index.html thieu duong cyan phan cach"
+grep -q 'f1OnSubmit' "$WORK/index_check.html" || fail "index.html thieu goi f1OnSubmit khi nop bai"
+grep -q 'function f1OnSubmit' "$WORK/app_check.js" || fail "app.js thieu f1OnSubmit"
+grep -q 'function f1Close' "$WORK/app_check.js" || fail "app.js thieu f1Close"
+grep -q "role === 'admin'" "$WORK/app_check.js" || fail "app.js khong tat HUD cho admin"
+grep -q 'f1hud-mode-progress' "$WORK/app_check.js" || fail "app.js thieu che do progress n<=1"
+grep -q 'f1hud-mode-cols' "$WORK/app_check.js" || fail "app.js thieu che do 2..5 cot"
+grep -q 'f1hud-mode-collapsed' "$WORK/app_check.js" || fail "app.js thieu che do n>5 gon"
+grep -q 'TEST ' "$WORK/app_check.js" || fail "app.js thieu nhan TEST x/y"
+grep -q '#a855f7' "$WORK/app_check.js" || fail "app.js thieu mau muc tim sector"
+grep -q '/ranking' "$WORK/app_check.js" || fail "app.js header khong mo /ranking"
 # Antonelli 2026: Cascadia, header #111318, cyan #00f5d4, body #161821, width 370.
-curl -sf "$BASE/app.css" | grep -q 'Cascadia Code' || fail "app.css thieu font Cascadia Code"
-curl -sf "$BASE/app.css" | grep -q 'font-style: normal !important' || fail "app.css khong ep font-style normal"
-curl -sf "$BASE/app.css" | grep -q '#111318' || fail "app.css thieu mau header #111318"
-curl -sf "$BASE/app.css" | grep -q '#00f5d4' || fail "app.css thieu duong cyan #00f5d4"
-curl -sf "$BASE/app.css" | grep -q '#161821' || fail "app.css thieu mau body #161821"
-curl -sf "$BASE/app.css" | grep -q 'width: 370px' || fail "app.css thieu width 370px"
-curl -sf "$BASE/app.css" | grep -q 'border-radius: 50%' || fail "app.css thieu logo tron"
+grep -q 'Cascadia Code' "$WORK/app_check.css" || fail "app.css thieu font Cascadia Code"
+grep -q 'font-style: normal !important' "$WORK/app_check.css" || fail "app.css khong ep font-style normal"
+grep -q '#111318' "$WORK/app_check.css" || fail "app.css thieu mau header #111318"
+grep -q '#00f5d4' "$WORK/app_check.css" || fail "app.css thieu duong cyan #00f5d4"
+grep -q '#161821' "$WORK/app_check.css" || fail "app.css thieu mau body #161821"
+grep -q 'width: 370px' "$WORK/app_check.css" || fail "app.css thieu width 370px"
+grep -q 'border-radius: 50%' "$WORK/app_check.css" || fail "app.css thieu logo tron"
 # Khong in nghieng.
-if curl -sf "$BASE/app.css" | grep -q 'font-style: italic'; then fail "app.css co font-style italic"; fi
+if grep -q 'font-style: italic' "$WORK/app_check.css"; then fail "app.css co font-style italic"; fi
 # Khong emoji trang tri trong vung F1 HUD.
-curl -sf "$BASE/" > "$WORK/index_check.html" || fail "tai index.html that bai"
 python3 - "$WORK/index_check.html" << 'PYEOF'
 import re, sys
 html = open(sys.argv[1], encoding="utf-8", errors="replace").read()
